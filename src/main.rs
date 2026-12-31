@@ -396,12 +396,28 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
 
         let mut denoiser = NoiseSuppressor::new();
         let mut live = engine.new_live_session();
-        let mut turn_48k: Vec<f32> = Vec::new();
+        let mut full_turn_48k: Vec<f32> = Vec::new();
         let mut pending_48k: Vec<f32> = Vec::new();
-        let mut committed_any_in_turn = false;
+        let mut committed_parts: Vec<String> = Vec::new();
+        let mut committed_words: Vec<crate::asr::types::WordStamp> = Vec::new();
+        let mut saw_ar = false;
+        let mut saw_en = false;
         let mut total_samples_48k: u64 = 0;
         let mut turn_peak: f32 = 0.0;
+        let mut last_commit_end_ms: u64 = 0;
         let mut keep_running = true;
+
+        let build_live_preview = |parts: &[String], tail: &str| -> String {
+            let mut out = parts.join("\n");
+            let t = tail.trim();
+            if !t.is_empty() {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(t);
+            }
+            out
+        };
 
         while keep_running {
             crossbeam_channel::select! {
@@ -429,9 +445,9 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
                         };
                         if !processed_48k.is_empty() {
                             if save_denoised {
-                                turn_48k.extend_from_slice(&processed_48k);
+                                full_turn_48k.extend_from_slice(&processed_48k);
                             } else {
-                                turn_48k.extend_from_slice(&raw_48k);
+                                full_turn_48k.extend_from_slice(&raw_48k);
                             }
                             pending_48k.extend_from_slice(&processed_48k);
                         }
@@ -441,18 +457,49 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
                             let batch: Vec<f32> = pending_48k.drain(..BATCH_48K).collect();
                             let pcm_16k = resample_mono(&batch, cfg.audio.capture_sample_rate, 16_000);
                             let upd = live.push(&pcm_16k);
-                            {
-                                let mut st = state_clone.lock().unwrap();
-                                st.partial_text = upd.partial_text;
-                                st.partial_lang = upd.partial_lang.as_str().to_string();
-                            }
+
                             if let Some(seg) = upd.committed {
-                                log_line(&format!("Live commit [{}]: {} chars", seg.lang.as_str(), seg.text.chars().count()));
-                                persist_and_type(&state_clone, &sid_clone, "mic", seg, &turn_48k, cfg.audio.capture_sample_rate);
-                                turn_48k.clear();
-                                turn_peak = 0.0;
-                                committed_any_in_turn = true;
+                                let clean = seg.text.trim();
+                                if !clean.is_empty() {
+                                    if matches!(seg.lang, crate::asr::types::Lang::Ar | crate::asr::types::Lang::Mix) {
+                                        saw_ar = true;
+                                    }
+                                    if matches!(seg.lang, crate::asr::types::Lang::En | crate::asr::types::Lang::Mix) {
+                                        saw_en = true;
+                                    }
+                                    let offset = last_commit_end_ms;
+                                    for mut w in seg.words {
+                                        w.start_ms += offset;
+                                        w.end_ms += offset;
+                                        last_commit_end_ms = last_commit_end_ms.max(w.end_ms);
+                                        committed_words.push(w);
+                                    }
+                                    committed_parts.push(clean.to_string());
+                                    log_line(&format!("Live segment buffered [{}]: {} chars", seg.lang.as_str(), clean.chars().count()));
+
+                                    // If Direct Typing is enabled, stream each committed sentence live to active window
+                                    let (direct_typing, append_space) = {
+                                        let st = state_clone.lock().unwrap();
+                                        (st.config.typing.direct_typing, st.config.typing.append_trailing_space)
+                                    };
+                                    if direct_typing {
+                                        if let Err(e) = type_into_active_window(clean, append_space) {
+                                            log_line(&format!("direct_typing error: {e}"));
+                                        }
+                                    }
+                                }
                             }
+
+                            let preview = build_live_preview(&committed_parts, &upd.partial_text);
+                            let cur_lang = match (saw_ar, saw_en) {
+                                (true, true) => "mix".to_string(),
+                                (false, true) => "en".to_string(),
+                                (true, false) => "ar".to_string(),
+                                (false, false) => upd.partial_lang.as_str().to_string(),
+                            };
+                            let mut st = state_clone.lock().unwrap();
+                            st.partial_text = preview;
+                            st.partial_lang = cur_lang;
                         }
                     }
                 }
@@ -464,50 +511,99 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
         let tail = denoiser.flush();
         if !tail.is_empty() {
             pending_48k.extend_from_slice(&tail);
-            turn_48k.extend_from_slice(&tail);
+            full_turn_48k.extend_from_slice(&tail);
         }
-        // Round remainder down to multiple of 3 for clean 48->16 kHz flush
         let aligned = (pending_48k.len() / 3) * 3;
         if aligned >= 1920 {
             let pcm_16k = resample_mono(&pending_48k[..aligned], cfg.audio.capture_sample_rate, 16_000);
-            let _ = live.push(&pcm_16k);
+            let upd = live.push(&pcm_16k);
+            if let Some(seg) = upd.committed {
+                let clean = seg.text.trim();
+                if !clean.is_empty() {
+                    if matches!(seg.lang, crate::asr::types::Lang::Ar | crate::asr::types::Lang::Mix) { saw_ar = true; }
+                    if matches!(seg.lang, crate::asr::types::Lang::En | crate::asr::types::Lang::Mix) { saw_en = true; }
+                    let offset = last_commit_end_ms;
+                    for mut w in seg.words {
+                        w.start_ms += offset;
+                        w.end_ms += offset;
+                        last_commit_end_ms = last_commit_end_ms.max(w.end_ms);
+                        committed_words.push(w);
+                    }
+                    committed_parts.push(clean.to_string());
+                }
+            }
         }
 
-        let live_final = live.finish();
-        if let Some(seg) = live_final {
-            log_line(&format!("Live finish commit [{}]: {} chars", seg.lang.as_str(), seg.text.chars().count()));
-            persist_and_type(&state_clone, &sid_clone, "mic", seg, &turn_48k, cfg.audio.capture_sample_rate);
-        } else if !turn_48k.is_empty() && turn_48k.len() >= 19_200 {
-            // Safety fallback: run full-context dual-engine transcription on the captured audio
+        if let Some(seg) = live.finish() {
+            let clean = seg.text.trim();
+            if !clean.is_empty() {
+                if matches!(seg.lang, crate::asr::types::Lang::Ar | crate::asr::types::Lang::Mix) { saw_ar = true; }
+                if matches!(seg.lang, crate::asr::types::Lang::En | crate::asr::types::Lang::Mix) { saw_en = true; }
+                let offset = last_commit_end_ms;
+                for mut w in seg.words {
+                    w.start_ms += offset;
+                    w.end_ms += offset;
+                    committed_words.push(w);
+                }
+                committed_parts.push(clean.to_string());
+                let (direct_typing, append_space) = {
+                    let st = state_clone.lock().unwrap();
+                    (st.config.typing.direct_typing, st.config.typing.append_trailing_space)
+                };
+                if direct_typing {
+                    let _ = type_into_active_window(clean, append_space);
+                }
+            }
+        }
+
+        let total_dur_ms = (full_turn_48k.len() as u64 * 1000) / cfg.audio.capture_sample_rate as u64;
+        if !committed_parts.is_empty() {
+            let final_lang = match (saw_ar, saw_en) {
+                (true, true) => crate::asr::types::Lang::Mix,
+                (false, true) => crate::asr::types::Lang::En,
+                _ => crate::asr::types::Lang::Ar,
+            };
+            let merged_text = committed_parts.join("\n");
+            let final_seg = crate::asr::types::MergedSegment {
+                text: merged_text,
+                lang: final_lang,
+                words: committed_words,
+                duration_ms: total_dur_ms,
+            };
             log_line(&format!(
-                "Live returned empty (peak={:.4}, len={}); running full-context fallback.",
-                turn_peak,
-                turn_48k.len()
+                "Recording saved as 1 message [{}]: {} chars, {} ms FLAC",
+                final_seg.lang.as_str(),
+                final_seg.text.chars().count(),
+                total_dur_ms
             ));
-            let turn_16k = resample_mono(&turn_48k, cfg.audio.capture_sample_rate, 16_000);
+            // Save ONCE without double-typing (already typed incrementally above when direct_typing was on)
+            persist_recording_only(&state_clone, &sid_clone, "mic", final_seg, &full_turn_48k, cfg.audio.capture_sample_rate);
+        } else if !full_turn_48k.is_empty() && full_turn_48k.len() >= 19_200 {
+            log_line(&format!(
+                "Live produced no segments (peak={:.4}, len={}); running full-context fallback.",
+                turn_peak,
+                full_turn_48k.len()
+            ));
+            let turn_16k = resample_mono(&full_turn_48k, cfg.audio.capture_sample_rate, 16_000);
             let seg = engine.transcribe_file(&turn_16k);
             if !seg.text.trim().is_empty() {
-                log_line(&format!("Fallback commit [{}]: {} chars", seg.lang.as_str(), seg.text.chars().count()));
-                persist_and_type(&state_clone, &sid_clone, "mic", seg, &turn_48k, cfg.audio.capture_sample_rate);
-            } else if !committed_any_in_turn && turn_peak < 0.008 {
+                persist_and_type(&state_clone, &sid_clone, "mic", seg, &full_turn_48k, cfg.audio.capture_sample_rate);
+            } else if turn_peak < 0.008 {
                 state_clone.lock().unwrap().last_error = Some(
-                    "لم يصل صوت واضح من الميكروفون (الصوت ضعيف جداً أو الميكروفون مكتوم). اختر الميكروفون الصحيح من زر خيارات ⚙."
+                    "لم يصل صوت واضح من الميكروفون (الصوت ضعيف جداً أو مكتوم). اختر الميكروفون الصحيح من ⚙ خيارات."
                         .to_string(),
                 );
-            } else if !committed_any_in_turn {
+            } else {
                 state_clone.lock().unwrap().last_error = Some(
                     "تم التقاط صوت لكن لم يتم التعرف على كلام واضح. جرّب التحدث أقرب للميكروفون أو إيقاف إلغاء الضوضاء مؤقتاً."
                         .to_string(),
                 );
             }
-        } else if !committed_any_in_turn {
-            log_line(&format!("Stopped with very short audio (samples={})", total_samples_48k));
-            if total_samples_48k == 0 {
-                state_clone.lock().unwrap().last_error = Some(
-                    "الميكروفون لم يُرسل أي بيانات صوتية. افتح خيارات ⚙ واختر جهاز ميكروفون آخر."
-                        .to_string(),
-                );
-            }
+        } else if total_samples_48k == 0 {
+            state_clone.lock().unwrap().last_error = Some(
+                "الميكروفون لم يُرسل أي بيانات صوتية. افتح خيارات ⚙ واختر جهاز ميكروفون آخر."
+                    .to_string(),
+            );
         }
 
         let mut st = state_clone.lock().unwrap();
@@ -536,6 +632,42 @@ fn stop_recording(state: &Arc<Mutex<SharedState>>) {
     }
     if let Some(h) = handle {
         let _ = h.join();
+    }
+}
+
+fn persist_recording_only(
+    state: &Arc<Mutex<SharedState>>,
+    session_id: &str,
+    source: &str,
+    seg: crate::asr::types::MergedSegment,
+    audio_samples: &[f32],
+    sample_rate: u32,
+) {
+    let audio_dir = state.lock().unwrap().history.session_audio_dir(session_id);
+    let filename = if !audio_samples.is_empty() {
+        let name = format!("{}.flac", Uuid::new_v4());
+        let path = audio_dir.join(&name);
+        match save_flac(&path, audio_samples, sample_rate) {
+            Ok(_) => Some(name),
+            Err(e) => {
+                log_line(&format!("save_flac error: {e}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let st = state.lock().unwrap();
+    if let Err(e) = st.history.append_message(
+        session_id,
+        source,
+        seg.lang.as_str(),
+        &seg.text,
+        filename.as_deref(),
+        seg.duration_ms,
+        &seg.words,
+    ) {
+        log_line(&format!("append_message error: {e}"));
     }
 }
 

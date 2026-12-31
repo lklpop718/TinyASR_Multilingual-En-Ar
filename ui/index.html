@@ -30,6 +30,7 @@
       --shadow: 0 10px 30px rgba(0,0,0,0.45);
       --radius: 14px;
       --radius-sm: 10px;
+      --msg-font-size: 16px;
       --font: "Segoe UI", "Tahoma", system-ui, -apple-system, sans-serif;
     }
 
@@ -443,15 +444,93 @@
     .badge.mix { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.45); color: var(--amber-text); }
 
     .msg-text {
-      font-size: 15.5px;
+      font-size: var(--msg-font-size);
       line-height: 1.85;
       white-space: pre-wrap;
       unicode-bidi: plaintext;
       word-break: break-word;
     }
 
-    .msg-audio { width: 100%; height: 34px; }
-    [data-theme="dark"] .msg-audio { filter: invert(0.88) hue-rotate(180deg); opacity: 0.9; }
+    /* Sidebar Recordings Panel (Audio moved to side, out of main text stream) */
+    .side-audio-panel {
+      border-top: 1px solid var(--border);
+      padding: 8px 10px;
+      max-height: 195px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: var(--bg-sub);
+    }
+    .side-audio-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 0 2px;
+    }
+    .side-audio-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .audio-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .audio-item:hover { background: var(--bg-hover); }
+    .audio-item.playing { border-color: var(--accent); background: var(--accent-soft); }
+
+    /* Slim Single Shared Bottom Audio Player Bar */
+    .player-bar {
+      display: none;
+      padding: 7px 14px;
+      background: var(--bg-sub);
+      border-top: 1px solid var(--border);
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .player-bar.show { display: flex; }
+    .player-bar audio { flex: 1; height: 32px; min-width: 120px; }
+    [data-theme="dark"] .player-bar audio { filter: invert(0.88) hue-rotate(180deg); opacity: 0.92; }
+
+    .font-controls {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--bg-panel);
+    }
+    .font-controls button {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      padding: 6px 9px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .font-controls button:hover { background: var(--bg-hover); }
+    .font-controls .font-val {
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 0 5px;
+      min-width: 30px;
+      text-align: center;
+    }
 
     .msg-actions {
       display: flex;
@@ -677,6 +756,16 @@
 
     <div class="session-list" id="sessionList"></div>
 
+    <div class="side-audio-panel" id="sideAudioPanel">
+      <div class="side-audio-head">
+        <span>🎧 الصوتيات (<span id="sideAudioCount">0</span>)</span>
+        <span style="font-size:10.5px;">FLAC</span>
+      </div>
+      <div class="side-audio-list" id="sideAudioList">
+        <div style="font-size:11px;color:var(--muted);padding:4px 2px;">تظهر التسجيلات هنا بعد إيقاف التسجيل</div>
+      </div>
+    </div>
+
     <div class="sidebar-footer">
       <button class="btn" id="modelsBtn">النماذج</button>
       <button class="btn" id="exportBtn">TXT</button>
@@ -696,6 +785,11 @@
         <button class="btn" id="uploadBtn">↑ رفع ملف</button>
         <input type="file" id="fileInput" accept=".flac,.wav,.mp3,.ogg,.m4a,.opus" hidden />
         <button class="btn btn-icon" id="themeBtn" title="الوضع الليلي / النهاري">☀️</button>
+        <div class="font-controls" title="حجم خط النص">
+          <button type="button" id="fontDecBtn" title="تصغير الخط">A−</button>
+          <span class="font-val" id="fontSizeVal">16</span>
+          <button type="button" id="fontIncBtn" title="تكبير الخط">A+</button>
+        </div>
         <button class="btn" id="settingsBtn">⚙ خيارات</button>
         <button class="btn" id="deleteSessionBtn" title="حذف المحادثة">حذف</button>
       </div>
@@ -724,6 +818,12 @@
     </div>
 
     <section class="messages" id="messages"></section>
+
+    <div class="player-bar" id="playerBar">
+      <span id="playerLabel" style="white-space:nowrap;color:var(--muted);">تشغيل</span>
+      <audio id="sharedAudio" controls preload="metadata"></audio>
+      <button class="btn" id="closePlayerBtn" style="padding:3px 9px;font-size:12px;">×</button>
+    </div>
 
     <footer class="bottom-bar">
       <input class="note-input" id="noteInput" placeholder="أضف ملاحظة نصية للمتابعة داخل هذه المحادثة..." dir="auto" />
@@ -828,10 +928,50 @@
     activeDevice: "",
     recElapsedMs: 0,
     lastError: null,
-    search: ""
+    search: "",
+    activeAudioKey: null
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function applyFontSize(px) {
+    const clamped = Math.max(12, Math.min(28, Number(px) || 16));
+    document.documentElement.style.setProperty("--msg-font-size", `${clamped}px`);
+    localStorage.setItem("tinyasr_font_px", String(clamped));
+    $("fontSizeVal").textContent = String(clamped);
+  }
+
+  function playRecording(sessionId, audioPath, label) {
+    const url = `/api/audio?session=${encodeURIComponent(sessionId)}&file=${encodeURIComponent(audioPath)}`;
+    const player = $("sharedAudio");
+    $("playerLabel").textContent = label || "تسجيل صوتي";
+    $("playerBar").classList.add("show");
+    state.activeAudioKey = audioPath;
+    if (player.getAttribute("src") !== url) {
+      player.src = url;
+    }
+    player.play().catch(() => {});
+    renderSideAudio();
+  }
+
+  function renderSideAudio() {
+    const list = $("sideAudioList");
+    const recs = state.messages.filter(m => !!m.audio_path);
+    $("sideAudioCount").textContent = String(recs.length);
+    list.innerHTML = "";
+    if (!recs.length) {
+      list.innerHTML = `<div style="font-size:11px;color:var(--muted);padding:4px 2px;">تظهر التسجيلات هنا بعد إيقاف التسجيل</div>`;
+      return;
+    }
+    recs.forEach((m, i) => {
+      const item = document.createElement("div");
+      item.className = "audio-item" + (state.activeAudioKey === m.audio_path ? " playing" : "");
+      const label = `#${i + 1} · ${m.source === "upload" ? "ملف" : "تسجيل"} · ${formatDuration(m.duration_ms)}`;
+      item.innerHTML = `<span>▶ ${label}</span><span style="color:var(--muted);">${m.lang.toUpperCase()}</span>`;
+      item.onclick = () => playRecording(m.session_id, m.audio_path, label);
+      list.appendChild(item);
+    });
+  }
 
   function showToast(msg) {
     const t = $("toast");
@@ -963,15 +1103,13 @@
       return;
     }
 
-    for (const m of state.messages) {
+    for (const [idx, m] of state.messages.entries()) {
       const card = document.createElement("div");
       card.className = "msg-card";
       const langClass = m.lang === "ar" ? "ar" : (m.lang === "en" ? "en" : "mix");
       const langLabel = m.lang === "ar" ? "AR · أصلي" : (m.lang === "en" ? "EN · أصلي" : (m.lang === "note" ? "ملاحظة" : "AR + EN · أصلي"));
-      const srcLabel = m.source === "upload" ? "ملف مرفوع" : (m.source === "note" ? "كتابة يدوية" : "تسجيل مباشر");
-      const audioHtml = m.audio_path
-        ? `<audio class="msg-audio" controls preload="metadata" src="/api/audio?session=${encodeURIComponent(m.session_id)}&file=${encodeURIComponent(m.audio_path)}"></audio>`
-        : "";
+      const srcLabel = m.source === "upload" ? "ملف مرفوع" : (m.source === "note" ? "كتابة يدوية" : "تسجيل كامل");
+      const hasAudio = !!m.audio_path;
       const hasWords = Array.isArray(m.words) && m.words.length > 0;
 
       card.innerHTML = `
@@ -979,13 +1117,13 @@
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <span class="badge ${langClass}">${langLabel}</span>
             <span class="badge">${srcLabel}</span>
-            ${m.duration_ms ? `<span>${(m.duration_ms / 1000).toFixed(1)} ث</span>` : ""}
+            ${m.duration_ms ? `<span>${formatDuration(m.duration_ms)}</span>` : ""}
           </div>
           <span>${formatTime(m.created_at)}</span>
         </div>
         <div class="msg-text" dir="auto" translate="no">${escapeHtml(m.text)}</div>
-        ${audioHtml}
         <div class="msg-actions">
+          ${hasAudio ? `<button class="btn play-btn">▶ استماع</button>` : ""}
           <button class="btn copy-btn">نسخ</button>
           <button class="btn trans-btn">ترجمة (اختياري)</button>
           ${hasWords ? `<button class="btn words-btn">التوقيت (${m.words.length})</button>` : ""}
@@ -997,6 +1135,12 @@
         </div>
         <div class="drawer-box words-drawer"></div>
       `;
+
+      if (hasAudio) {
+        card.querySelector(".play-btn").onclick = () => {
+          playRecording(m.session_id, m.audio_path, `#${idx + 1} · ${formatDuration(m.duration_ms)}`);
+        };
+      }
 
       card.querySelector(".copy-btn").onclick = async () => {
         await navigator.clipboard.writeText(m.text);
@@ -1044,6 +1188,7 @@
       box.appendChild(p);
     }
     box.scrollTop = box.scrollHeight;
+    renderSideAudio();
   }
 
   function renderModels() {
@@ -1179,6 +1324,20 @@
   $("sidebarBackdrop").onclick = closeDrawer;
   $("themeBtn").onclick = toggleTheme;
   $("modalThemeBtn").onclick = toggleTheme;
+  $("fontIncBtn").onclick = () => {
+    const cur = Number(localStorage.getItem("tinyasr_font_px") || 16);
+    applyFontSize(cur + 2);
+  };
+  $("fontDecBtn").onclick = () => {
+    const cur = Number(localStorage.getItem("tinyasr_font_px") || 16);
+    applyFontSize(cur - 2);
+  };
+  $("closePlayerBtn").onclick = () => {
+    $("sharedAudio").pause();
+    $("playerBar").classList.remove("show");
+    state.activeAudioKey = null;
+    renderSideAudio();
+  };
 
   $("newChatBtn").onclick = createNewSession;
   $("searchInput").oninput = (e) => { state.search = e.target.value; renderSessions(); };
@@ -1284,6 +1443,7 @@
 
   // Boot + Poll
   applyTheme(localStorage.getItem("tinyasr_theme") || "dark");
+  applyFontSize(localStorage.getItem("tinyasr_font_px") || 16);
   (async () => {
     try {
       await refreshStatus();
