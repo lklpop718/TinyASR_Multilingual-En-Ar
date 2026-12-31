@@ -1,7 +1,9 @@
 /target/
+/dist/
 /models/
 /data/
 /vendor/
+*.exe
 *.flac
 *.wav
 *.tzf

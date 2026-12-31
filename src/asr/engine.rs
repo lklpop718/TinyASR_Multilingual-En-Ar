@@ -326,6 +326,8 @@ impl<'m> LiveDualSession<'m> {
         let committed = if turn_ended && (!self.ar_committed.is_empty() || !self.en_committed.is_empty()) {
             let ar_w = std::mem::take(&mut self.ar_committed);
             let en_w = std::mem::take(&mut self.en_committed);
+            self.ar_partial.clear();
+            self.en_partial.clear();
             let dur_ms = (self.audio_turn_16k.len() as u64 * 1000) / 16_000;
             let ar_h = build_hypothesis(ar_w, Lang::Ar, 0, dur_ms);
             let en_h = build_hypothesis(en_w, Lang::En, 0, dur_ms);
@@ -364,6 +366,14 @@ impl<'m> LiveDualSession<'m> {
         let mut ended = false;
         self.apply_events(ev_ar, true, &mut ended);
         self.apply_events(ev_en, false, &mut ended);
+
+        // Fallback: if nothing was formally committed, preserve any partial words heard so far.
+        if self.ar_committed.is_empty() && !self.ar_partial.is_empty() {
+            self.ar_committed = std::mem::take(&mut self.ar_partial);
+        }
+        if self.en_committed.is_empty() && !self.en_partial.is_empty() {
+            self.en_committed = std::mem::take(&mut self.en_partial);
+        }
 
         if self.ar_committed.is_empty() && self.en_committed.is_empty() {
             return None;

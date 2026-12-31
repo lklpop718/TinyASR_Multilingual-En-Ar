@@ -73,6 +73,7 @@ pub struct ConfigPatch {
     pub denoise_enabled: Option<bool>,
     pub autostart: Option<bool>,
     pub save_denoised: Option<bool>,
+    pub input_device: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -154,6 +155,9 @@ impl AppConfig {
         }
         if let Some(v) = patch.save_denoised {
             self.audio.save_denoised = v;
+        }
+        if let Some(v) = patch.input_device {
+            self.audio.input_device = v;
         }
     }
 

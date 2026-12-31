@@ -24,6 +24,8 @@ pub fn open_app_window(url: &str, width: u32, height: u32) {
                 .arg("--disable-sync")
                 .arg("--disable-extensions")
                 .arg("--disable-background-networking")
+                .arg("--disable-features=Translate,TranslateUI,msEdgeTranslate")
+                .arg("--disable-translate")
                 .spawn();
             if status.is_ok() {
                 return;

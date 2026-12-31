@@ -1,29 +1,60 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" translate="no" class="notranslate">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TinyASR En·Ar — محلي بالكامل</title>
+  <meta name="google" content="notranslate" />
+  <title>TinyASR En·Ar — 100% محلي</title>
   <style>
     :root {
       --bg: #0d1117;
       --bg-elev: #161b22;
+      --bg-sub: #12171f;
       --bg-panel: #1c222d;
       --bg-hover: #252d3b;
       --border: #2c3545;
       --text: #eef2f7;
       --muted: #93a1b8;
       --accent: #38bdf8;
-      --accent-soft: rgba(56, 189, 248, 0.14);
+      --accent-soft: rgba(56, 189, 248, 0.15);
+      --accent-text: #bae6fd;
       --green: #22c55e;
-      --green-soft: rgba(34, 197, 94, 0.14);
+      --green-soft: rgba(34, 197, 94, 0.16);
+      --green-text: #bbf7d0;
       --amber: #f59e0b;
       --amber-soft: rgba(245, 158, 11, 0.16);
+      --amber-text: #fde68a;
       --red: #ef4444;
       --red-soft: rgba(239, 68, 68, 0.16);
+      --red-text: #fecaca;
+      --shadow: 0 10px 30px rgba(0,0,0,0.45);
       --radius: 14px;
       --radius-sm: 10px;
       --font: "Segoe UI", "Tahoma", system-ui, -apple-system, sans-serif;
+    }
+
+    [data-theme="light"] {
+      --bg: #f3f6fb;
+      --bg-elev: #ffffff;
+      --bg-sub: #edf2f8;
+      --bg-panel: #f5f7fb;
+      --bg-hover: #e6ecf5;
+      --border: #d2dbe7;
+      --text: #111827;
+      --muted: #526074;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.12);
+      --accent-text: #0369a1;
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.12);
+      --green-text: #166534;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --amber-text: #92400e;
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.12);
+      --red-text: #991b1b;
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
     }
 
     * { box-sizing: border-box; }
@@ -31,16 +62,20 @@
       margin: 0;
       padding: 0;
       height: 100%;
+      width: 100%;
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
       overflow: hidden;
+      transition: background 0.18s, color 0.18s;
     }
 
     .app {
       display: grid;
-      grid-template-columns: 300px 1fr;
+      grid-template-columns: 290px minmax(0, 1fr);
       height: 100vh;
+      width: 100vw;
+      position: relative;
     }
 
     /* Sidebar */
@@ -50,23 +85,35 @@
       display: flex;
       flex-direction: column;
       min-height: 0;
+      min-width: 0;
+      z-index: 25;
+      transition: transform 0.2s ease;
+    }
+
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.45);
+      z-index: 20;
     }
 
     .brand {
-      padding: 18px 16px 12px;
+      padding: 14px 14px 12px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       border-bottom: 1px solid var(--border);
     }
 
     .brand-title {
       font-weight: 700;
-      font-size: 16px;
-      letter-spacing: 0.2px;
+      font-size: 15px;
       display: flex;
       align-items: center;
       gap: 8px;
+      white-space: nowrap;
     }
 
     .brand-dot {
@@ -74,15 +121,14 @@
       height: 10px;
       border-radius: 50%;
       background: var(--green);
-      box-shadow: 0 0 10px var(--green);
+      box-shadow: 0 0 8px var(--green);
+      flex-shrink: 0;
     }
-
     .brand-dot.recording {
       background: var(--red);
       box-shadow: 0 0 12px var(--red);
-      animation: pulse 1.2s infinite;
+      animation: pulse 1.1s infinite;
     }
-
     @keyframes pulse {
       0%, 100% { transform: scale(1); opacity: 1; }
       50% { transform: scale(1.3); opacity: 0.6; }
@@ -90,15 +136,16 @@
 
     .privacy-badge {
       font-size: 11px;
-      color: var(--green);
+      color: var(--green-text);
       background: var(--green-soft);
       padding: 3px 8px;
       border-radius: 999px;
-      border: 1px solid rgba(34, 197, 94, 0.25);
+      border: 1px solid rgba(34, 197, 94, 0.28);
+      white-space: nowrap;
     }
 
     .sidebar-actions {
-      padding: 12px;
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -108,7 +155,7 @@
       border: 1px solid var(--border);
       background: var(--bg-panel);
       color: var(--text);
-      padding: 9px 12px;
+      padding: 8px 11px;
       border-radius: var(--radius-sm);
       font-size: 13px;
       font-weight: 600;
@@ -116,37 +163,30 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 7px;
-      transition: background 0.15s, border-color 0.15s, transform 0.08s;
+      gap: 6px;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
       font-family: inherit;
+      white-space: nowrap;
     }
-
-    .btn:hover { background: var(--bg-hover); border-color: #3f4b61; }
+    .btn:hover { background: var(--bg-hover); }
     .btn:active { transform: translateY(1px); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-icon { padding: 7px 10px; font-size: 15px; }
 
     .btn-primary {
       background: var(--accent-soft);
       border-color: rgba(56, 189, 248, 0.45);
-      color: #bae6fd;
+      color: var(--accent-text);
     }
-    .btn-primary:hover { background: rgba(56, 189, 248, 0.22); }
-
     .btn-rec {
       background: var(--red-soft);
       border-color: rgba(239, 68, 68, 0.55);
-      color: #fecaca;
+      color: var(--red-text);
     }
     .btn-rec.active {
       background: var(--red);
       color: #fff;
       border-color: var(--red);
-    }
-
-    .btn-toggle.on {
-      background: var(--green-soft);
-      border-color: rgba(34, 197, 94, 0.5);
-      color: #bbf7d0;
     }
 
     .search-input {
@@ -170,24 +210,20 @@
       flex-direction: column;
       gap: 6px;
     }
-
     .session-item {
       padding: 10px 12px;
       border-radius: var(--radius-sm);
       border: 1px solid transparent;
-      background: transparent;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       gap: 4px;
-      transition: background 0.12s, border-color 0.12s;
     }
     .session-item:hover { background: var(--bg-panel); }
     .session-item.active {
       background: var(--bg-panel);
-      border-color: rgba(56, 189, 248, 0.45);
+      border-color: var(--accent);
     }
-
     .session-title {
       font-size: 13px;
       font-weight: 600;
@@ -195,7 +231,6 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-
     .session-meta {
       display: flex;
       align-items: center;
@@ -207,10 +242,11 @@
     .sidebar-footer {
       padding: 10px 12px;
       border-top: 1px solid var(--border);
-      display: flex;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
     }
-    .sidebar-footer .btn { flex: 1; font-size: 12px; padding: 7px; }
+    .sidebar-footer .btn { font-size: 11.5px; padding: 7px 6px; }
 
     /* Main Panel */
     .main {
@@ -221,33 +257,37 @@
     }
 
     .topbar {
-      padding: 12px 18px;
+      padding: 10px 14px;
       background: var(--bg-elev);
       border-bottom: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
     }
 
     .session-header {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       min-width: 0;
+      flex: 1 1 200px;
     }
+
+    #menuBtn { display: none; }
 
     .session-header-input {
       background: transparent;
       border: 1px solid transparent;
       color: var(--text);
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 700;
-      padding: 4px 8px;
+      padding: 5px 8px;
       border-radius: 8px;
-      min-width: 180px;
-      max-width: 340px;
+      width: 100%;
+      max-width: 300px;
+      min-width: 100px;
       font-family: inherit;
     }
     .session-header-input:hover, .session-header-input:focus {
@@ -260,12 +300,12 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
 
     .toggles-bar {
-      padding: 8px 18px;
-      background: #131820;
+      padding: 7px 14px;
+      background: var(--bg-sub);
       border-bottom: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
@@ -290,52 +330,93 @@
       align-items: center;
       gap: 6px;
       user-select: none;
+      font-family: inherit;
     }
+    .chip:hover { background: var(--bg-hover); }
     .chip.on {
       border-color: rgba(34, 197, 94, 0.5);
       background: var(--green-soft);
-      color: #bbf7d0;
+      color: var(--green-text);
     }
-    .chip.warn {
-      border-color: rgba(245, 158, 11, 0.5);
+
+    /* Live Meter & Error Banner */
+    .live-strip {
+      display: none;
+      padding: 8px 14px;
+      background: var(--red-soft);
+      border-bottom: 1px solid rgba(239, 68, 68, 0.35);
+      align-items: center;
+      gap: 12px;
+      font-size: 12.5px;
+      flex-wrap: wrap;
+    }
+    .live-strip.show { display: flex; }
+    .meter-track {
+      flex: 1;
+      min-width: 120px;
+      max-width: 240px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(0,0,0,0.28);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--green), var(--amber), var(--red));
+      transition: width 0.08s linear;
+    }
+
+    .error-banner {
+      display: none;
+      padding: 9px 14px;
       background: var(--amber-soft);
-      color: #fde68a;
+      border-bottom: 1px solid rgba(245, 158, 11, 0.4);
+      color: var(--amber-text);
+      font-size: 13px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
     }
+    .error-banner.show { display: flex; }
 
     /* Messages Stream */
     .messages {
       flex: 1;
       overflow-y: auto;
-      padding: 20px 24px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
+      min-height: 0;
     }
 
     .empty-state {
       margin: auto;
       text-align: center;
-      max-width: 460px;
+      max-width: 480px;
       color: var(--muted);
-      line-height: 1.7;
+      line-height: 1.75;
+      padding: 16px;
     }
-    .empty-state h2 { color: var(--text); margin-bottom: 6px; font-size: 20px; }
+    .empty-state h2 { color: var(--text); margin-bottom: 8px; font-size: 19px; }
 
     .msg-card {
       background: var(--bg-elev);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 16px;
+      padding: 13px 15px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 9px;
       max-width: 920px;
       width: 100%;
     }
     .msg-card.partial {
       border-style: dashed;
-      border-color: rgba(56, 189, 248, 0.55);
-      background: rgba(56, 189, 248, 0.05);
+      border-color: var(--accent);
+      background: var(--accent-soft);
     }
 
     .msg-top {
@@ -343,7 +424,7 @@
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
       font-size: 11.5px;
       color: var(--muted);
     }
@@ -357,48 +438,158 @@
       background: var(--bg-panel);
       color: var(--text);
     }
-    .badge.ar { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.4); color: #bbf7d0; }
-    .badge.en { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
-    .badge.mix { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+    .badge.ar { background: var(--green-soft); border-color: rgba(34, 197, 94, 0.4); color: var(--green-text); }
+    .badge.en { background: var(--accent-soft); border-color: rgba(56, 189, 248, 0.4); color: var(--accent-text); }
+    .badge.mix { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.45); color: var(--amber-text); }
 
     .msg-text {
       font-size: 15.5px;
       line-height: 1.85;
       white-space: pre-wrap;
       unicode-bidi: plaintext;
+      word-break: break-word;
     }
 
-    .msg-audio {
-      width: 100%;
-      height: 34px;
-      filter: invert(0.88) hue-rotate(180deg);
-      opacity: 0.9;
-    }
+    .msg-audio { width: 100%; height: 34px; }
+    [data-theme="dark"] .msg-audio { filter: invert(0.88) hue-rotate(180deg); opacity: 0.9; }
 
     .msg-actions {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       align-items: center;
       flex-wrap: wrap;
     }
     .msg-actions .btn { padding: 4px 10px; font-size: 11.5px; }
 
-    .words-drawer {
+    .drawer-box {
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
-      padding: 8px 10px;
-      display: flex;
+      padding: 9px 11px;
+      font-size: 12px;
+      display: none;
       flex-wrap: wrap;
-      gap: 6px;
-      font-size: 11.5px;
+      gap: 7px;
+      align-items: center;
     }
+    .drawer-box.open { display: flex; }
+
     .word-tag {
       background: var(--bg-panel);
       border-radius: 6px;
       padding: 2px 7px;
       border: 1px solid var(--border);
       direction: ltr;
+    }
+
+    /* Bottom Composer */
+    .bottom-bar {
+      padding: 10px 14px;
+      background: var(--bg-elev);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .note-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 9px 12px;
+      font-size: 13.5px;
+      font-family: inherit;
+    }
+    .note-input:focus { outline: none; border-color: var(--accent); }
+
+    /* Modal + Toggle Switches */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.62);
+      z-index: 40;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      max-width: 580px;
+      width: 100%;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 88vh;
+      overflow-y: auto;
+      box-shadow: var(--shadow);
+    }
+
+    .setting-row, .model-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 13px;
+    }
+    .setting-desc { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+    /* Switch slider */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 46px;
+      height: 25px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: var(--bg-hover);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      transition: background 0.18s;
+    }
+    .slider::before {
+      content: "";
+      position: absolute;
+      height: 19px;
+      width: 19px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.18s;
+    }
+    .switch input:checked + .slider {
+      background: var(--green);
+      border-color: var(--green);
+    }
+    .switch input:checked + .slider::before {
+      transform: translateX(21px);
+    }
+
+    select.device-select {
+      width: 100%;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 12.5px;
     }
 
     .dropzone-overlay {
@@ -410,71 +601,17 @@
       z-index: 50;
       align-items: center;
       justify-content: center;
-      font-size: 22px;
+      text-align: center;
+      padding: 20px;
+      font-size: 20px;
       font-weight: 700;
       color: #bae6fd;
     }
     .dropzone-overlay.show { display: flex; }
 
-    /* Composer / Note bar */
-    .bottom-bar {
-      padding: 12px 18px;
-      background: var(--bg-elev);
-      border-top: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .note-input {
-      flex: 1;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      color: var(--text);
-      padding: 10px 12px;
-      font-size: 14px;
-      font-family: inherit;
-    }
-    .note-input:focus { outline: none; border-color: var(--accent); }
-
-    /* Modal */
-    .modal-backdrop {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.65);
-      z-index: 40;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal {
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      max-width: 620px;
-      width: 100%;
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      max-height: 85vh;
-      overflow-y: auto;
-    }
-    .model-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 9px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg);
-      font-size: 13px;
-    }
     .toast {
       position: fixed;
-      bottom: 76px;
+      bottom: 68px;
       left: 50%;
       transform: translateX(-50%);
       background: var(--bg-panel);
@@ -487,16 +624,44 @@
       pointer-events: none;
       transition: opacity 0.2s;
       z-index: 60;
+      box-shadow: var(--shadow);
     }
     .toast.show { opacity: 1; }
+
+    /* Responsive resizing (supports narrow/portrait/tall/wide windows seamlessly) */
+    @media (max-width: 820px) {
+      .app { grid-template-columns: 1fr; }
+      #menuBtn { display: inline-flex; }
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        right: 0;
+        width: min(300px, 85vw);
+        transform: translateX(100%);
+        box-shadow: var(--shadow);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-backdrop.open { display: block; }
+      .messages { padding: 12px; }
+    }
+
+    @media (max-width: 520px) {
+      .topbar { padding: 8px 10px; }
+      .btn { font-size: 12px; padding: 7px 9px; }
+      .toggles-bar { padding: 6px 10px; }
+      .msg-text { font-size: 14.5px; }
+      .chip { font-size: 11px; padding: 3px 8px; }
+    }
   </style>
 </head>
-<body>
+<body data-theme="dark" translate="no" class="notranslate">
 <div class="dropzone-overlay" id="dropOverlay">أفلت الملف الصوتي هنا لتفريغه محلياً (FLAC / WAV / MP3 / OGG)</div>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
 <div class="app">
   <!-- Sidebar -->
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="brand">
       <div class="brand-title">
         <span class="brand-dot" id="statusDot"></span>
@@ -513,8 +678,8 @@
     <div class="session-list" id="sessionList"></div>
 
     <div class="sidebar-footer">
-      <button class="btn" id="modelsBtn">النماذج (5)</button>
-      <button class="btn" id="exportBtn">تصدير .txt</button>
+      <button class="btn" id="modelsBtn">النماذج</button>
+      <button class="btn" id="exportBtn">TXT</button>
       <button class="btn" id="exportJsonBtn">JSONL</button>
     </div>
   </aside>
@@ -523,41 +688,108 @@
   <main class="main">
     <header class="topbar">
       <div class="session-header">
+        <button class="btn btn-icon" id="menuBtn" title="سجل المحادثات">☰</button>
         <input class="session-header-input" id="sessionTitle" value="محادثة جديدة" />
       </div>
       <div class="controls-row">
         <button class="btn btn-rec" id="recBtn">● تسجيل مباشر</button>
-        <button class="btn" id="uploadBtn">↑ رفع ملف صوتي</button>
+        <button class="btn" id="uploadBtn">↑ رفع ملف</button>
         <input type="file" id="fileInput" accept=".flac,.wav,.mp3,.ogg,.m4a,.opus" hidden />
+        <button class="btn btn-icon" id="themeBtn" title="الوضع الليلي / النهاري">☀️</button>
+        <button class="btn" id="settingsBtn">⚙ خيارات</button>
         <button class="btn" id="deleteSessionBtn" title="حذف المحادثة">حذف</button>
       </div>
     </header>
 
     <div class="toggles-bar">
       <div class="chip-group">
-        <span class="chip" id="toggleDirectType">الكتابة المباشرة: <strong id="lblDirectType">متوقف</strong></span>
-        <span class="chip on" id="toggleDenoise">إلغاء الضوضاء (RNNoise): <strong id="lblDenoise">مفعل</strong></span>
-        <span class="chip" id="toggleAutostart">التشغيل التلقائي (Windows): <strong id="lblAutostart">متوقف</strong></span>
+        <button class="chip" id="toggleDirectType" type="button"></button>
+        <button class="chip" id="toggleDenoise" type="button"></button>
+        <button class="chip" id="toggleAutostart" type="button"></button>
       </div>
       <div id="engineStatusText">الحفظ: <strong>FLAC</strong> محلي · الاختصار: <strong dir="ltr">Ctrl+Shift+Space</strong></div>
     </div>
 
-    <section class="messages" id="messages">
-      <div class="empty-state" id="emptyState">
-        <h2>ابدأ التسجيل أو ارفع ملفاً صوتياً</h2>
-        <p>
-          يعمل محركا <strong>العربية والإنجليزية بالتزامن</strong> محلياً بالكامل بدون أي اتصال سحابي،
-          مع حفظ كل تسجيل بصيغة <strong>FLAC</strong> وإلغاء الضوضاء قبل المعالجة.
-          يمكنك المتابعة في نفس المحادثة لاحقاً أو فتح محادثة جديدة في أي وقت.
-        </p>
-      </div>
-    </section>
+    <!-- Live Mic Level Strip -->
+    <div class="live-strip" id="liveStrip">
+      <span>● <strong>جاري التسجيل</strong> <span id="recTimer" dir="ltr">00:00</span></span>
+      <div class="meter-track"><div class="meter-fill" id="micMeterFill"></div></div>
+      <span id="activeDeviceLabel" style="color:var(--muted);font-size:11.5px;"></span>
+    </div>
+
+    <!-- Error / Diagnostic Banner -->
+    <div class="error-banner" id="errorBanner">
+      <span id="errorText"></span>
+      <button class="btn" id="clearErrorBtn" style="padding:3px 10px;font-size:11.5px;">إغلاق</button>
+    </div>
+
+    <section class="messages" id="messages"></section>
 
     <footer class="bottom-bar">
       <input class="note-input" id="noteInput" placeholder="أضف ملاحظة نصية للمتابعة داخل هذه المحادثة..." dir="auto" />
       <button class="btn btn-primary" id="sendNoteBtn">إضافة</button>
     </footer>
   </main>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-backdrop" id="settingsModal">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;">⚙ خيارات التطبيق والتحكم</h3>
+      <button class="btn" id="closeSettingsBtn">إغلاق</button>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <strong>إلغاء الضوضاء (RNNoise)</strong>
+        <div class="setting-desc">تنقية ضوضاء المراوح والخلفية قبل المعالجة والتسجيل.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="swDenoise" /><span class="slider"></span></label>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <strong>الكتابة المباشرة في النافذة النشطة</strong>
+        <div class="setting-desc">يلصق النص تلقائياً في Word أو المتصفح أو أي نافذة مفتوحة.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="swDirectType" /><span class="slider"></span></label>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <strong>التشغيل التلقائي مع Windows</strong>
+        <div class="setting-desc">يعمل في الخلفية بأيقونة Tray فور تسجيل الدخول إلى النظام.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="swAutostart" /><span class="slider"></span></label>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <strong>حفظ ملف FLAC بعد إلغاء الضوضاء</strong>
+        <div class="setting-desc">إيقافه يحفظ الصوت الخام الأصلي من الميكروفون كما هو.</div>
+      </div>
+      <label class="switch"><input type="checkbox" id="swSaveDenoised" /><span class="slider"></span></label>
+    </div>
+
+    <div class="setting-row" style="flex-direction:column;align-items:stretch;">
+      <div>
+        <strong>اختيار جهاز الميكروفون</strong>
+        <div class="setting-desc">إذا لم يُسجّل صوتك، اختر الميكروفون الفعلي هنا ثم أعد التجربة.</div>
+      </div>
+      <select class="device-select" id="micSelect">
+        <option value="">الميكروفون الافتراضي للنظام</option>
+      </select>
+    </div>
+
+    <div class="setting-row">
+      <div>
+        <strong>مظهر الواجهة</strong>
+        <div class="setting-desc">التبديل بين الوضع الليلي والوضع النهاري.</div>
+      </div>
+      <button class="btn" id="modalThemeBtn">تبديل الوضع</button>
+    </div>
+  </div>
 </div>
 
 <!-- Models Modal -->
@@ -583,11 +815,19 @@
     sessions: [],
     currentSessionId: null,
     messages: [],
-    config: { direct_typing: false, denoise_enabled: true, autostart: false, format: "flac", hotkey: "Ctrl+Shift+Space" },
+    config: {
+      audio: { denoise_enabled: true, save_denoised: true, input_device: "" },
+      typing: { direct_typing: false },
+      daemon: { autostart: false, hotkey: "Ctrl+Shift+Space" }
+    },
     recording: false,
     models: [],
     partialText: "",
     partialLang: "",
+    micLevel: 0,
+    activeDevice: "",
+    recElapsedMs: 0,
+    lastError: null,
     search: ""
   };
 
@@ -598,7 +838,30 @@
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(showToast._tm);
-    showToast._tm = setTimeout(() => t.classList.remove("show"), 2600);
+    showToast._tm = setTimeout(() => t.classList.remove("show"), 2800);
+  }
+
+  function applyTheme(theme) {
+    document.body.setAttribute("data-theme", theme);
+    localStorage.setItem("tinyasr_theme", theme);
+    $("themeBtn").textContent = theme === "light" ? "🌙" : "☀️";
+    $("themeBtn").title = theme === "light" ? "التبديل للوضع الليلي" : "التبديل للوضع النهاري";
+  }
+
+  function toggleTheme() {
+    const cur = document.body.getAttribute("data-theme") || "dark";
+    applyTheme(cur === "dark" ? "light" : "dark");
+  }
+
+  function cfgVal() {
+    const c = state.config || {};
+    return {
+      direct_typing: !!(c.typing && c.typing.direct_typing),
+      denoise_enabled: c.audio ? !!c.audio.denoise_enabled : true,
+      save_denoised: c.audio ? !!c.audio.save_denoised : true,
+      autostart: !!(c.daemon && c.daemon.autostart),
+      input_device: (c.audio && c.audio.input_device) || ""
+    };
   }
 
   async function api(path, opts = {}) {
@@ -611,16 +874,49 @@
     return ct.includes("application/json") ? res.json() : res.text();
   }
 
+  function formatDuration(ms) {
+    const s = Math.floor((ms || 0) / 1000);
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
   function renderToggles() {
-    $("toggleDirectType").classList.toggle("on", !!state.config.direct_typing);
-    $("lblDirectType").textContent = state.config.direct_typing ? "مفعل" : "متوقف";
-    $("toggleDenoise").classList.toggle("on", !!state.config.denoise_enabled);
-    $("lblDenoise").textContent = state.config.denoise_enabled ? "مفعل" : "متوقف";
-    $("toggleAutostart").classList.toggle("on", !!state.config.autostart);
-    $("lblAutostart").textContent = state.config.autostart ? "مفعل" : "متوقف";
+    const v = cfgVal();
+    const dt = $("toggleDirectType");
+    dt.classList.toggle("on", v.direct_typing);
+    dt.textContent = `الكتابة المباشرة: ${v.direct_typing ? "مفعّل ✓" : "متوقف"}`;
+
+    const dn = $("toggleDenoise");
+    dn.classList.toggle("on", v.denoise_enabled);
+    dn.textContent = `إلغاء الضوضاء: ${v.denoise_enabled ? "مفعّل ✓" : "متوقف"}`;
+
+    const au = $("toggleAutostart");
+    au.classList.toggle("on", v.autostart);
+    au.textContent = `التشغيل التلقائي: ${v.autostart ? "مفعّل ✓" : "متوقف"}`;
+
+    $("swDirectType").checked = v.direct_typing;
+    $("swDenoise").checked = v.denoise_enabled;
+    $("swAutostart").checked = v.autostart;
+    $("swSaveDenoised").checked = v.save_denoised;
+    $("micSelect").value = v.input_device;
+
     $("recBtn").classList.toggle("active", state.recording);
     $("recBtn").textContent = state.recording ? "■ إيقاف التسجيل" : "● تسجيل مباشر";
     $("statusDot").classList.toggle("recording", state.recording);
+
+    $("liveStrip").classList.toggle("show", state.recording);
+    $("recTimer").textContent = formatDuration(state.recElapsedMs);
+    $("micMeterFill").style.width = `${Math.round(Math.min(1, state.micLevel || 0) * 100)}%`;
+    $("activeDeviceLabel").textContent = state.activeDevice ? `الميكروفون: ${state.activeDevice}` : "";
+
+    const eb = $("errorBanner");
+    if (state.lastError) {
+      $("errorText").textContent = `⚠ ${state.lastError}`;
+      eb.classList.add("show");
+    } else {
+      eb.classList.remove("show");
+    }
   }
 
   function renderSessions() {
@@ -644,7 +940,10 @@
           <span>${formatTime(s.updated_at)}</span>
         </div>
       `;
-      el.onclick = () => openSession(s.id);
+      el.onclick = () => {
+        openSession(s.id);
+        closeDrawer();
+      };
       list.appendChild(el);
     }
   }
@@ -657,8 +956,8 @@
         <div class="empty-state">
           <h2>ابدأ التسجيل أو ارفع ملفاً صوتياً</h2>
           <p>
-            يعمل محركا <strong>العربية والإنجليزية بالتزامن</strong> محلياً بالكامل بدون أي اتصال سحابي،
-            مع حفظ كل تسجيل بصيغة <strong>FLAC</strong> وإلغاء الضوضاء قبل المعالجة.
+            يعرض التطبيق <strong>النص الأصلي كما نُطق</strong> باللغتين <strong>العربية والإنجليزية بالتزامن</strong> محلياً بالكامل بدون أي ترجمة تلقائية،
+            مع حفظ كل تسجيل بصيغة <strong>FLAC</strong> وإمكانية إظهار خيار الترجمة أسفل أي رسالة عند رغبتك فقط.
           </p>
         </div>`;
       return;
@@ -668,7 +967,7 @@
       const card = document.createElement("div");
       card.className = "msg-card";
       const langClass = m.lang === "ar" ? "ar" : (m.lang === "en" ? "en" : "mix");
-      const langLabel = m.lang === "ar" ? "AR" : (m.lang === "en" ? "EN" : (m.lang === "note" ? "ملاحظة" : "AR + EN"));
+      const langLabel = m.lang === "ar" ? "AR · أصلي" : (m.lang === "en" ? "EN · أصلي" : (m.lang === "note" ? "ملاحظة" : "AR + EN · أصلي"));
       const srcLabel = m.source === "upload" ? "ملف مرفوع" : (m.source === "note" ? "كتابة يدوية" : "تسجيل مباشر");
       const audioHtml = m.audio_path
         ? `<audio class="msg-audio" controls preload="metadata" src="/api/audio?session=${encodeURIComponent(m.session_id)}&file=${encodeURIComponent(m.audio_path)}"></audio>`
@@ -677,31 +976,50 @@
 
       card.innerHTML = `
         <div class="msg-top">
-          <div style="display:flex;gap:6px;align-items:center;">
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <span class="badge ${langClass}">${langLabel}</span>
             <span class="badge">${srcLabel}</span>
-            ${m.duration_ms ? `<span>${(m.duration_ms / 1000).toFixed(1)} ثانية</span>` : ""}
+            ${m.duration_ms ? `<span>${(m.duration_ms / 1000).toFixed(1)} ث</span>` : ""}
           </div>
           <span>${formatTime(m.created_at)}</span>
         </div>
-        <div class="msg-text" dir="auto">${escapeHtml(m.text)}</div>
+        <div class="msg-text" dir="auto" translate="no">${escapeHtml(m.text)}</div>
         ${audioHtml}
         <div class="msg-actions">
-          <button class="btn copy-btn">نسخ النص</button>
-          ${hasWords ? `<button class="btn words-btn">التوقيت (${m.words.length} كلمة)</button>` : ""}
+          <button class="btn copy-btn">نسخ</button>
+          <button class="btn trans-btn">ترجمة (اختياري)</button>
+          ${hasWords ? `<button class="btn words-btn">التوقيت (${m.words.length})</button>` : ""}
         </div>
-        <div class="words-drawer" style="display:none;"></div>
+        <div class="drawer-box trans-drawer">
+          <span style="color:var(--muted);">لن يتم إرسال النص تلقائياً؛ اختر الترجمة يدوياً فقط:</span>
+          <button class="btn t-ar-en" type="button">عربي ← إنجليزي</button>
+          <button class="btn t-en-ar" type="button">إنجليزي ← عربي</button>
+        </div>
+        <div class="drawer-box words-drawer"></div>
       `;
 
       card.querySelector(".copy-btn").onclick = async () => {
         await navigator.clipboard.writeText(m.text);
-        showToast("تم نسخ النص");
+        showToast("تم نسخ النص الأصلي");
       };
+
+      const transDrawer = card.querySelector(".trans-drawer");
+      card.querySelector(".trans-btn").onclick = () => {
+        transDrawer.classList.toggle("open");
+      };
+      card.querySelector(".t-ar-en").onclick = () => {
+        const url = `https://translate.google.com/?sl=ar&tl=en&text=${encodeURIComponent(m.text)}&op=translate`;
+        window.open(url, "_blank", "noopener");
+      };
+      card.querySelector(".t-en-ar").onclick = () => {
+        const url = `https://translate.google.com/?sl=en&tl=ar&text=${encodeURIComponent(m.text)}&op=translate`;
+        window.open(url, "_blank", "noopener");
+      };
+
       if (hasWords) {
         const drawer = card.querySelector(".words-drawer");
         card.querySelector(".words-btn").onclick = () => {
-          const open = drawer.style.display === "flex";
-          if (!open && !drawer.childElementCount) {
+          if (!drawer.childElementCount) {
             for (const w of m.words) {
               const span = document.createElement("span");
               span.className = "word-tag";
@@ -709,7 +1027,7 @@
               drawer.appendChild(span);
             }
           }
-          drawer.style.display = open ? "none" : "flex";
+          drawer.classList.toggle("open");
         };
       }
       box.appendChild(card);
@@ -722,7 +1040,7 @@
         <div class="msg-top">
           <span class="badge mix">جاري الاستماع (${state.partialLang || "AR+EN"})...</span>
         </div>
-        <div class="msg-text" dir="auto">${escapeHtml(state.partialText)}</div>`;
+        <div class="msg-text" dir="auto" translate="no">${escapeHtml(state.partialText)}</div>`;
       box.appendChild(p);
     }
     box.scrollTop = box.scrollHeight;
@@ -756,13 +1074,38 @@
     catch { return ts; }
   }
 
+  function closeDrawer() {
+    $("sidebar").classList.remove("open");
+    $("sidebarBackdrop").classList.remove("open");
+  }
+
+  async function refreshDevices() {
+    try {
+      const data = await api("/api/devices");
+      const sel = $("micSelect");
+      const cur = cfgVal().input_device;
+      sel.innerHTML = `<option value="">الميكروفون الافتراضي للنظام</option>`;
+      for (const name of (data.devices || [])) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      }
+      sel.value = cur;
+    } catch {}
+  }
+
   async function refreshStatus() {
     const st = await api("/api/status");
-    state.config = st.config;
-    state.recording = st.recording;
+    state.config = st.config || state.config;
+    state.recording = !!st.recording;
     state.models = st.models || [];
     state.partialText = st.partial_text || "";
     state.partialLang = st.partial_lang || "";
+    state.micLevel = st.mic_level || 0;
+    state.activeDevice = st.active_device || "";
+    state.recElapsedMs = st.rec_elapsed_ms || 0;
+    state.lastError = st.last_error || null;
     renderToggles();
     renderModels();
   }
@@ -795,16 +1138,22 @@
     });
     state.sessions.unshift(s);
     await openSession(s.id);
+    closeDrawer();
     showToast("تم فتح محادثة جديدة");
   }
 
   async function updateConfig(patch) {
-    state.config = await api("/api/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch)
-    });
-    renderToggles();
+    try {
+      state.config = await api("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch)
+      });
+      renderToggles();
+      showToast("تم حفظ الإعداد");
+    } catch (e) {
+      showToast(`خطأ: ${e.message}`);
+    }
   }
 
   async function uploadAudioFile(file) {
@@ -823,6 +1172,14 @@
   }
 
   // Events
+  $("menuBtn").onclick = () => {
+    $("sidebar").classList.toggle("open");
+    $("sidebarBackdrop").classList.toggle("open");
+  };
+  $("sidebarBackdrop").onclick = closeDrawer;
+  $("themeBtn").onclick = toggleTheme;
+  $("modalThemeBtn").onclick = toggleTheme;
+
   $("newChatBtn").onclick = createNewSession;
   $("searchInput").oninput = (e) => { state.search = e.target.value; renderSessions(); };
   $("sessionTitle").onchange = async (e) => {
@@ -843,19 +1200,46 @@
     await loadSessions();
     renderMessages();
   };
+
   $("recBtn").onclick = async () => {
     if (!state.currentSessionId) await createNewSession();
     const next = !state.recording;
-    await api(next ? `/api/record/start?session=${encodeURIComponent(state.currentSessionId)}` : "/api/record/stop", { method: "POST" });
-    await refreshStatus();
-    if (!next) await openSession(state.currentSessionId);
+    try {
+      await api(next ? `/api/record/start?session=${encodeURIComponent(state.currentSessionId)}` : "/api/record/stop", { method: "POST" });
+      await refreshStatus();
+      if (!next) await openSession(state.currentSessionId);
+    } catch (e) {
+      showToast(`خطأ: ${e.message}`);
+    }
   };
   $("uploadBtn").onclick = () => $("fileInput").click();
-  $("fileInput").onchange = (e) => uploadAudioFile(e.target.files[0]);
+  $("fileInput").onchange = (e) => {
+    uploadAudioFile(e.target.files[0]);
+    e.target.value = "";
+  };
 
-  $("toggleDirectType").onclick = () => updateConfig({ direct_typing: !state.config.direct_typing });
-  $("toggleDenoise").onclick = () => updateConfig({ denoise_enabled: !state.config.denoise_enabled });
-  $("toggleAutostart").onclick = () => updateConfig({ autostart: !state.config.autostart });
+  $("toggleDirectType").onclick = () => updateConfig({ direct_typing: !cfgVal().direct_typing });
+  $("toggleDenoise").onclick = () => updateConfig({ denoise_enabled: !cfgVal().denoise_enabled });
+  $("toggleAutostart").onclick = () => updateConfig({ autostart: !cfgVal().autostart });
+
+  $("swDirectType").onchange = (e) => updateConfig({ direct_typing: e.target.checked });
+  $("swDenoise").onchange = (e) => updateConfig({ denoise_enabled: e.target.checked });
+  $("swAutostart").onchange = (e) => updateConfig({ autostart: e.target.checked });
+  $("swSaveDenoised").onchange = (e) => updateConfig({ save_denoised: e.target.checked });
+  $("micSelect").onchange = (e) => updateConfig({ input_device: e.target.value });
+
+  $("clearErrorBtn").onclick = async () => {
+    await api("/api/error/clear", { method: "POST" });
+    state.lastError = null;
+    renderToggles();
+  };
+
+  $("settingsBtn").onclick = async () => {
+    await refreshStatus();
+    await refreshDevices();
+    $("settingsModal").classList.add("open");
+  };
+  $("closeSettingsBtn").onclick = () => $("settingsModal").classList.remove("open");
 
   $("sendNoteBtn").onclick = async () => {
     const text = $("noteInput").value.trim();
@@ -899,18 +1283,34 @@
   });
 
   // Boot + Poll
+  applyTheme(localStorage.getItem("tinyasr_theme") || "dark");
   (async () => {
-    await refreshStatus();
-    await loadSessions();
+    try {
+      await refreshStatus();
+      await loadSessions();
+    } catch (e) {
+      showToast(`تعذر الاتصال بالخادم المحلي: ${e.message}`);
+    }
     setInterval(async () => {
       try {
         const prevRec = state.recording;
+        const prevPartial = state.partialText;
         await refreshStatus();
+        if (prevPartial !== state.partialText) {
+          renderMessages();
+        }
         if (state.recording || prevRec !== state.recording) {
-          if (state.currentSessionId) await openSession(state.currentSessionId);
+          if (state.currentSessionId) {
+            const data = await api(`/api/sessions/${encodeURIComponent(state.currentSessionId)}`);
+            if ((data.messages || []).length !== state.messages.length || prevRec !== state.recording) {
+              state.messages = data.messages || [];
+              renderMessages();
+              await loadSessions();
+            }
+          }
         }
       } catch {}
-    }, 1500);
+    }, 400);
   })();
 })();
 </script>

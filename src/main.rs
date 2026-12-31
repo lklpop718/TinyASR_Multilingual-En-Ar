@@ -10,7 +10,7 @@ mod setup;
 mod storage;
 
 use crate::asr::engine::DualAsrEngine;
-use crate::audio::capture::MicCapture;
+use crate::audio::capture::{list_input_devices, MicCapture};
 use crate::audio::denoise::NoiseSuppressor;
 use crate::audio::file_import::decode_audio_file;
 use crate::audio::flac_store::save_flac;
@@ -24,13 +24,14 @@ use crate::output::exporter::{export_jsonl, export_txt};
 use crate::output::injector::type_into_active_window;
 use crate::setup::downloader::{download_missing_models, inspect_models};
 use crate::storage::history::HistoryStore;
+use chrono::Utc;
 use crossbeam_channel::{bounded, unbounded};
 use global_hotkey::GlobalHotKeyEvent;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashMap;
-use std::fs;
-use std::io::Read;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -42,6 +43,16 @@ use uuid::Uuid;
 
 const EMBEDDED_UI: &str = include_str!("../ui/index.html");
 const CONFIG_PATH: &str = "config/default.toml";
+const LOG_PATH: &str = "data/tinyasr.log";
+/// Feed Dual ASR every 160 ms at 48 kHz (= 2,560 samples at 16 kHz, exact multiple of 40 ms).
+const BATCH_48K: usize = 7_680;
+
+fn log_line(msg: &str) {
+    let _ = fs::create_dir_all("data");
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(LOG_PATH) {
+        let _ = writeln!(f, "[{}] {}", Utc::now().to_rfc3339(), msg);
+    }
+}
 
 struct SharedState {
     config: AppConfig,
@@ -52,6 +63,10 @@ struct SharedState {
     active_session_id: Option<String>,
     partial_text: String,
     partial_lang: String,
+    mic_level: f32,
+    active_device: String,
+    rec_elapsed_ms: u64,
+    last_error: Option<String>,
     stop_tx: Option<crossbeam_channel::Sender<()>>,
     rec_thread: Option<thread::JoinHandle<()>>,
 }
@@ -85,13 +100,14 @@ fn main() -> anyhow::Result<()> {
         Path::new(&cfg.storage.sessions_dir),
     )?;
 
+    log_line("Starting TinyASR_EnAr v1.1...");
     let engine = match DualAsrEngine::load(&cfg) {
         Ok(e) => {
-            println!("TinyASR En+Ar dual engine loaded locally.");
+            log_line("Dual AR+EN+LID+tinypar engine loaded successfully.");
             Some(Arc::new(e))
         }
         Err(e) => {
-            eprintln!("Models not loaded yet ({e}). Use UI button to download the 5 local models.");
+            log_line(&format!("Models not loaded yet: {e}"));
             None
         }
     };
@@ -101,7 +117,7 @@ fn main() -> anyhow::Result<()> {
     let server = match Server::http(&addr) {
         Ok(s) => s,
         Err(_) => {
-            // Single instance already running — simply focus/open its window.
+            log_line("Another instance is already running; focusing app window.");
             open_app_window(&ui_url, 1100, 740);
             return Ok(());
         }
@@ -117,6 +133,10 @@ fn main() -> anyhow::Result<()> {
         active_session_id: None,
         partial_text: String::new(),
         partial_lang: String::new(),
+        mic_level: 0.0,
+        active_device: String::new(),
+        rec_elapsed_ms: 0,
+        last_error: None,
         stop_tx: None,
         rec_thread: None,
     }));
@@ -128,18 +148,16 @@ fn main() -> anyhow::Result<()> {
             let st = http_state.clone();
             thread::spawn(move || {
                 if let Err(err) = handle_request(req, st) {
-                    eprintln!("HTTP handler error: {err}");
+                    log_line(&format!("HTTP handler error: {err}"));
                 }
             });
         }
     });
 
-    // Open standalone app window (fixed desktop size, no browser toolbar)
     if !minimized {
         open_app_window(&ui_url, 1100, 740);
     }
 
-    // Build System Tray & Global Hotkey (`Ctrl+Shift+Space`)
     let tray = build_tray(
         cfg.typing.direct_typing,
         cfg.audio.denoise_enabled,
@@ -150,7 +168,6 @@ fn main() -> anyhow::Result<()> {
     let menu_rx = MenuEvent::receiver();
     let hk_rx = GlobalHotKeyEvent::receiver();
 
-    // Win32 message loop pumping Tray & Global Hotkey events
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -185,6 +202,7 @@ fn main() -> anyhow::Result<()> {
                             denoise_enabled: None,
                             autostart: None,
                             save_denoised: None,
+                            input_device: None,
                         });
                     } else if id == &th.denoise_id {
                         let checked = th.denoise_item.is_checked();
@@ -193,6 +211,7 @@ fn main() -> anyhow::Result<()> {
                             denoise_enabled: Some(checked),
                             autostart: None,
                             save_denoised: None,
+                            input_device: None,
                         });
                     } else if id == &th.autostart_id {
                         let checked = th.autostart_item.is_checked();
@@ -201,6 +220,7 @@ fn main() -> anyhow::Result<()> {
                             denoise_enabled: None,
                             autostart: Some(checked),
                             save_denoised: None,
+                            input_device: None,
                         });
                     } else if id == &th.quit_id {
                         stop_recording(&state);
@@ -264,17 +284,32 @@ fn main() -> anyhow::Result<()> {
 fn apply_config_patch(state: &Arc<Mutex<SharedState>>, patch: ConfigPatch) -> AppConfig {
     let mut st = state.lock().unwrap();
     if let Some(auto) = patch.autostart {
-        let _ = autostart::set_autostart(auto);
+        if let Err(e) = autostart::set_autostart(auto) {
+            log_line(&format!("autostart error: {e}"));
+            st.last_error = Some(format!("تعذر تعديل التشغيل التلقائي: {e}"));
+        }
     }
     st.config.apply_patch(patch);
-    let _ = st.config.save(&st.config_path);
+    if let Err(e) = st.config.save(&st.config_path) {
+        log_line(&format!("config save error: {e}"));
+    }
+    log_line(&format!(
+        "Config updated: denoise={}, direct_typing={}, autostart={}, save_denoised={}, device='{}'",
+        st.config.audio.denoise_enabled,
+        st.config.typing.direct_typing,
+        st.config.daemon.autostart,
+        st.config.audio.save_denoised,
+        st.config.audio.input_device
+    ));
     st.config.clone()
 }
 
 fn ensure_active_session(state: &Arc<Mutex<SharedState>>) -> anyhow::Result<String> {
     let mut st = state.lock().unwrap();
     if let Some(ref id) = st.active_session_id {
-        return Ok(id.clone());
+        if st.history.get_session(id).is_ok() {
+            return Ok(id.clone());
+        }
     }
     let sessions = st.history.list_sessions()?;
     if let Some(first) = sessions.first() {
@@ -287,30 +322,48 @@ fn ensure_active_session(state: &Arc<Mutex<SharedState>>) -> anyhow::Result<Stri
 }
 
 fn toggle_recording(state: &Arc<Mutex<SharedState>>) -> bool {
-    let is_rec = {
-        let st = state.lock().unwrap();
-        st.recording.load(Ordering::Relaxed)
-    };
+    let is_rec = state.lock().unwrap().recording.load(Ordering::Relaxed);
     if is_rec {
         stop_recording(state);
         false
     } else {
-        if let Ok(sid) = ensure_active_session(state) {
-            let _ = start_recording(state, sid);
+        match ensure_active_session(state) {
+            Ok(sid) => {
+                if let Err(e) = start_recording(state, sid) {
+                    log_line(&format!("toggle start failed: {e}"));
+                    state.lock().unwrap().last_error = Some(format!("تعذر بدء التسجيل: {e}"));
+                }
+            }
+            Err(e) => {
+                log_line(&format!("ensure_active_session failed: {e}"));
+                state.lock().unwrap().last_error = Some(format!("خطأ في الجلسة: {e}"));
+            }
         }
-        let st = state.lock().unwrap();
-        st.recording.load(Ordering::Relaxed)
+        state.lock().unwrap().recording.load(Ordering::Relaxed)
     }
+}
+
+fn compute_rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum_sq: f32 = samples.iter().map(|&s| s * s).sum();
+    (sum_sq / samples.len() as f32).sqrt().clamp(0.0, 1.0)
 }
 
 fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyhow::Result<()> {
     stop_recording(state);
     let (cfg, engine, rec_flag) = {
-        let st = state.lock().unwrap();
+        let mut st = state.lock().unwrap();
+        st.last_error = None;
+        st.mic_level = 0.0;
+        st.rec_elapsed_ms = 0;
+        st.partial_text.clear();
+        st.partial_lang.clear();
         (st.config.clone(), st.engine.clone(), st.recording.clone())
     };
     let Some(engine) = engine else {
-        anyhow::bail!("models are not loaded yet");
+        anyhow::bail!("النماذج غير محمّلة بعد — افتح نافذة النماذج للتأكد");
     };
 
     let (stop_tx, stop_rx) = bounded::<()>(1);
@@ -326,9 +379,16 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
             rec_flag.clone(),
             pcm_tx,
         ) {
-            Ok(c) => c,
+            Ok(c) => {
+                log_line(&format!("Mic capture started on '{}'", c.device_name));
+                state_clone.lock().unwrap().active_device = c.device_name.clone();
+                c
+            }
             Err(e) => {
-                eprintln!("Mic capture failed: {e}");
+                let err_msg = format!("فشل فتح الميكروفون: {e}");
+                log_line(&err_msg);
+                let mut st = state_clone.lock().unwrap();
+                st.last_error = Some(err_msg);
                 rec_flag.store(false, Ordering::SeqCst);
                 return;
             }
@@ -337,6 +397,10 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
         let mut denoiser = NoiseSuppressor::new();
         let mut live = engine.new_live_session();
         let mut turn_48k: Vec<f32> = Vec::new();
+        let mut pending_48k: Vec<f32> = Vec::new();
+        let mut committed_any_in_turn = false;
+        let mut total_samples_48k: u64 = 0;
+        let mut turn_peak: f32 = 0.0;
         let mut keep_running = true;
 
         while keep_running {
@@ -346,31 +410,49 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
                 }
                 recv(pcm_rx) -> msg => {
                     if let Ok(raw_48k) = msg {
-                        let denoise_on = state_clone.lock().unwrap().config.audio.denoise_enabled;
+                        let rms = compute_rms(&raw_48k);
+                        let peak = raw_48k.iter().fold(0.0f32, |acc, &s| acc.max(s.abs()));
+                        turn_peak = turn_peak.max(peak);
+                        total_samples_48k += raw_48k.len() as u64;
+
+                        let (denoise_on, save_denoised) = {
+                            let mut st = state_clone.lock().unwrap();
+                            st.mic_level = (rms * 5.0).clamp(0.0, 1.0);
+                            st.rec_elapsed_ms = (total_samples_48k * 1000) / cfg.audio.capture_sample_rate as u64;
+                            (st.config.audio.denoise_enabled, st.config.audio.save_denoised)
+                        };
+
                         let processed_48k = if denoise_on {
                             denoiser.process_48k(&raw_48k)
                         } else {
                             raw_48k.clone()
                         };
-                        if processed_48k.is_empty() {
-                            continue;
-                        }
-                        if state_clone.lock().unwrap().config.audio.save_denoised {
-                            turn_48k.extend_from_slice(&processed_48k);
-                        } else {
-                            turn_48k.extend_from_slice(&raw_48k);
+                        if !processed_48k.is_empty() {
+                            if save_denoised {
+                                turn_48k.extend_from_slice(&processed_48k);
+                            } else {
+                                turn_48k.extend_from_slice(&raw_48k);
+                            }
+                            pending_48k.extend_from_slice(&processed_48k);
                         }
 
-                        let pcm_16k = resample_mono(&processed_48k, cfg.audio.capture_sample_rate, 16_000);
-                        let upd = live.push(&pcm_16k);
-                        {
-                            let mut st = state_clone.lock().unwrap();
-                            st.partial_text = upd.partial_text;
-                            st.partial_lang = upd.partial_lang.as_str().to_string();
-                        }
-                        if let Some(seg) = upd.committed {
-                            persist_and_type(&state_clone, &sid_clone, "mic", seg, &turn_48k, cfg.audio.capture_sample_rate);
-                            turn_48k.clear();
+                        // Batch into exact 160 ms chunks (7,680 @ 48 kHz -> 2,560 @ 16 kHz)
+                        while pending_48k.len() >= BATCH_48K {
+                            let batch: Vec<f32> = pending_48k.drain(..BATCH_48K).collect();
+                            let pcm_16k = resample_mono(&batch, cfg.audio.capture_sample_rate, 16_000);
+                            let upd = live.push(&pcm_16k);
+                            {
+                                let mut st = state_clone.lock().unwrap();
+                                st.partial_text = upd.partial_text;
+                                st.partial_lang = upd.partial_lang.as_str().to_string();
+                            }
+                            if let Some(seg) = upd.committed {
+                                log_line(&format!("Live commit [{}]: {} chars", seg.lang.as_str(), seg.text.chars().count()));
+                                persist_and_type(&state_clone, &sid_clone, "mic", seg, &turn_48k, cfg.audio.capture_sample_rate);
+                                turn_48k.clear();
+                                turn_peak = 0.0;
+                                committed_any_in_turn = true;
+                            }
                         }
                     }
                 }
@@ -381,17 +463,58 @@ fn start_recording(state: &Arc<Mutex<SharedState>>, session_id: String) -> anyho
         drop(capture);
         let tail = denoiser.flush();
         if !tail.is_empty() {
-            let tail_16k = resample_mono(&tail, cfg.audio.capture_sample_rate, 16_000);
-            let _ = live.push(&tail_16k);
+            pending_48k.extend_from_slice(&tail);
             turn_48k.extend_from_slice(&tail);
         }
-        if let Some(seg) = live.finish() {
+        // Round remainder down to multiple of 3 for clean 48->16 kHz flush
+        let aligned = (pending_48k.len() / 3) * 3;
+        if aligned >= 1920 {
+            let pcm_16k = resample_mono(&pending_48k[..aligned], cfg.audio.capture_sample_rate, 16_000);
+            let _ = live.push(&pcm_16k);
+        }
+
+        let live_final = live.finish();
+        if let Some(seg) = live_final {
+            log_line(&format!("Live finish commit [{}]: {} chars", seg.lang.as_str(), seg.text.chars().count()));
             persist_and_type(&state_clone, &sid_clone, "mic", seg, &turn_48k, cfg.audio.capture_sample_rate);
+        } else if !turn_48k.is_empty() && turn_48k.len() >= 19_200 {
+            // Safety fallback: run full-context dual-engine transcription on the captured audio
+            log_line(&format!(
+                "Live returned empty (peak={:.4}, len={}); running full-context fallback.",
+                turn_peak,
+                turn_48k.len()
+            ));
+            let turn_16k = resample_mono(&turn_48k, cfg.audio.capture_sample_rate, 16_000);
+            let seg = engine.transcribe_file(&turn_16k);
+            if !seg.text.trim().is_empty() {
+                log_line(&format!("Fallback commit [{}]: {} chars", seg.lang.as_str(), seg.text.chars().count()));
+                persist_and_type(&state_clone, &sid_clone, "mic", seg, &turn_48k, cfg.audio.capture_sample_rate);
+            } else if !committed_any_in_turn && turn_peak < 0.008 {
+                state_clone.lock().unwrap().last_error = Some(
+                    "لم يصل صوت واضح من الميكروفون (الصوت ضعيف جداً أو الميكروفون مكتوم). اختر الميكروفون الصحيح من زر خيارات ⚙."
+                        .to_string(),
+                );
+            } else if !committed_any_in_turn {
+                state_clone.lock().unwrap().last_error = Some(
+                    "تم التقاط صوت لكن لم يتم التعرف على كلام واضح. جرّب التحدث أقرب للميكروفون أو إيقاف إلغاء الضوضاء مؤقتاً."
+                        .to_string(),
+                );
+            }
+        } else if !committed_any_in_turn {
+            log_line(&format!("Stopped with very short audio (samples={})", total_samples_48k));
+            if total_samples_48k == 0 {
+                state_clone.lock().unwrap().last_error = Some(
+                    "الميكروفون لم يُرسل أي بيانات صوتية. افتح خيارات ⚙ واختر جهاز ميكروفون آخر."
+                        .to_string(),
+                );
+            }
         }
 
         let mut st = state_clone.lock().unwrap();
         st.partial_text.clear();
         st.partial_lang.clear();
+        st.mic_level = 0.0;
+        st.rec_elapsed_ms = 0;
         rec_flag.store(false, Ordering::SeqCst);
     });
 
@@ -436,10 +559,12 @@ fn persist_and_type(
     let filename = if !audio_samples.is_empty() {
         let name = format!("{}.flac", Uuid::new_v4());
         let path = audio_dir.join(&name);
-        if save_flac(&path, audio_samples, sample_rate).is_ok() {
-            Some(name)
-        } else {
-            None
+        match save_flac(&path, audio_samples, sample_rate) {
+            Ok(_) => Some(name),
+            Err(e) => {
+                log_line(&format!("save_flac error: {e}"));
+                None
+            }
         }
     } else {
         None
@@ -447,7 +572,7 @@ fn persist_and_type(
 
     {
         let st = state.lock().unwrap();
-        let _ = st.history.append_message(
+        if let Err(e) = st.history.append_message(
             session_id,
             source,
             seg.lang.as_str(),
@@ -455,11 +580,15 @@ fn persist_and_type(
             filename.as_deref(),
             seg.duration_ms,
             &seg.words,
-        );
+        ) {
+            log_line(&format!("append_message error: {e}"));
+        }
     }
 
     if direct_typing {
-        let _ = type_into_active_window(&seg.text, append_space);
+        if let Err(e) = type_into_active_window(&seg.text, append_space) {
+            log_line(&format!("direct_typing error: {e}"));
+        }
     }
 }
 
@@ -483,10 +612,22 @@ fn handle_request(mut req: Request, state: Arc<Mutex<SharedState>>) -> anyhow::R
                     "active_session_id": st.active_session_id,
                     "partial_text": st.partial_text,
                     "partial_lang": st.partial_lang,
+                    "mic_level": st.mic_level,
+                    "active_device": st.active_device,
+                    "rec_elapsed_ms": st.rec_elapsed_ms,
+                    "last_error": st.last_error,
                     "models": models,
                 })
             };
             respond_json(req, &body)?;
+        }
+        (Method::Get, "/api/devices") => {
+            let devices = list_input_devices();
+            respond_json(req, &json!({ "devices": devices }))?;
+        }
+        (Method::Post, "/api/error/clear") => {
+            state.lock().unwrap().last_error = None;
+            respond_json(req, &json!({ "ok": true }))?;
         }
         (Method::Post, "/api/config") => {
             let patch: ConfigPatch = read_json(&mut req)?;
@@ -512,7 +653,8 @@ fn handle_request(mut req: Request, state: Arc<Mutex<SharedState>>) -> anyhow::R
             respond_json(req, &sessions)?;
         }
         (Method::Post, "/api/sessions") => {
-            let body: CreateSessionBody = read_json(&mut req).unwrap_or(CreateSessionBody { title: None });
+            let body: CreateSessionBody =
+                read_json(&mut req).unwrap_or(CreateSessionBody { title: None });
             let created = state
                 .lock()
                 .unwrap()
@@ -560,7 +702,10 @@ fn handle_request(mut req: Request, state: Arc<Mutex<SharedState>>) -> anyhow::R
                 .unwrap_or_else(|| ensure_active_session(&state).unwrap_or_default());
             match start_recording(&state, sid) {
                 Ok(_) => respond_json(req, &json!({ "recording": true }))?,
-                Err(e) => respond_err(req, 400, &e.to_string())?,
+                Err(e) => {
+                    state.lock().unwrap().last_error = Some(e.to_string());
+                    respond_err(req, 400, &e.to_string())?;
+                }
             }
         }
         (Method::Post, "/api/record/stop") => {
@@ -572,7 +717,10 @@ fn handle_request(mut req: Request, state: Arc<Mutex<SharedState>>) -> anyhow::R
                 .get("session")
                 .cloned()
                 .unwrap_or_else(|| ensure_active_session(&state).unwrap_or_default());
-            let name = query.get("name").cloned().unwrap_or_else(|| "audio.flac".into());
+            let name = query
+                .get("name")
+                .cloned()
+                .unwrap_or_else(|| "audio.flac".into());
             let ext = Path::new(&name)
                 .extension()
                 .and_then(|e| e.to_str())
@@ -585,7 +733,8 @@ fn handle_request(mut req: Request, state: Arc<Mutex<SharedState>>) -> anyhow::R
                 return Ok(());
             }
 
-            let tmp_path = std::env::temp_dir().join(format!("tinyasr_upload_{}.{}", Uuid::new_v4(), ext));
+            let tmp_path =
+                std::env::temp_dir().join(format!("tinyasr_upload_{}.{}", Uuid::new_v4(), ext));
             fs::write(&tmp_path, &raw)?;
 
             let (cfg, engine) = {
@@ -610,18 +759,30 @@ fn handle_request(mut req: Request, state: Arc<Mutex<SharedState>>) -> anyhow::R
 
             let pcm_16k = resample_mono(&pcm_48k, 48_000, 16_000);
             let seg = engine.transcribe_file(&pcm_16k);
-            let summary = format!("تم تفريغ الملف ({}) وحفظه بصيغة FLAC", seg.lang.as_str().to_uppercase());
+            let summary = format!(
+                "تم تفريغ النص الأصلي ({}) وحفظه بصيغة FLAC",
+                seg.lang.as_str().to_uppercase()
+            );
             persist_and_type(&state, &session_id, "upload", seg, &pcm_48k, 48_000);
             respond_json(req, &json!({ "ok": true, "note": summary }))?;
         }
         (Method::Get, "/api/audio") => {
             let sid = query.get("session").cloned().unwrap_or_default();
             let file = query.get("file").cloned().unwrap_or_default();
-            if file.contains("..") || file.contains('/') || file.contains('\\') || sid.contains("..") {
+            if file.contains("..")
+                || file.contains('/')
+                || file.contains('\\')
+                || sid.contains("..")
+            {
                 respond_err(req, 400, "invalid audio path")?;
                 return Ok(());
             }
-            let path = state.lock().unwrap().history.session_audio_dir(&sid).join(&file);
+            let path = state
+                .lock()
+                .unwrap()
+                .history
+                .session_audio_dir(&sid)
+                .join(&file);
             if !path.exists() {
                 respond_err(req, 404, "audio file not found")?;
                 return Ok(());
@@ -637,19 +798,27 @@ fn handle_request(mut req: Request, state: Arc<Mutex<SharedState>>) -> anyhow::R
             let detail = state.lock().unwrap().history.get_session(id)?;
             if fmt == "jsonl" {
                 let text = export_jsonl(&detail)?;
-                let hdr = Header::from_bytes("Content-Type", "application/x-ndjson; charset=utf-8").unwrap();
+                let hdr = Header::from_bytes("Content-Type", "application/x-ndjson; charset=utf-8")
+                    .unwrap();
                 let disp = Header::from_bytes(
                     "Content-Disposition",
-                    format!("attachment; filename=\"session-{}.jsonl\"", &id[..id.len().min(8)]),
+                    format!(
+                        "attachment; filename=\"session-{}.jsonl\"",
+                        &id[..id.len().min(8)]
+                    ),
                 )
                 .unwrap();
                 req.respond(Response::from_string(text).with_header(hdr).with_header(disp))?;
             } else {
                 let text = export_txt(&detail);
-                let hdr = Header::from_bytes("Content-Type", "text/plain; charset=utf-8").unwrap();
+                let hdr =
+                    Header::from_bytes("Content-Type", "text/plain; charset=utf-8").unwrap();
                 let disp = Header::from_bytes(
                     "Content-Disposition",
-                    format!("attachment; filename=\"session-{}.txt\"", &id[..id.len().min(8)]),
+                    format!(
+                        "attachment; filename=\"session-{}.txt\"",
+                        &id[..id.len().min(8)]
+                    ),
                 )
                 .unwrap();
                 req.respond(Response::from_string(text).with_header(hdr).with_header(disp))?;

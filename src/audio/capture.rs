@@ -8,6 +8,24 @@ use std::sync::Arc;
 pub struct MicCapture {
     _stream: Stream,
     pub sample_rate: u32,
+    pub device_name: String,
+}
+
+/// Lists all available microphone / input device names visible to CPAL.
+pub fn list_input_devices() -> Vec<String> {
+    let host = cpal::default_host();
+    let Ok(devices) = host.input_devices() else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for d in devices {
+        if let Ok(name) = d.name() {
+            if !name.trim().is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    names
 }
 
 impl MicCapture {
@@ -26,6 +44,7 @@ impl MicCapture {
             host.default_input_device()
                 .ok_or_else(|| anyhow::anyhow!("no default microphone found"))?
         };
+        let actual_name = device.name().unwrap_or_else(|_| "Default Microphone".into());
 
         let supported = device.default_input_config()?;
         let src_rate = supported.sample_rate().0;
@@ -114,6 +133,7 @@ impl MicCapture {
         Ok(Self {
             _stream: stream,
             sample_rate: target_rate,
+            device_name: actual_name,
         })
     }
 }
