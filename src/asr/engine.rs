@@ -1,14 +1,16 @@
 use crate::arbiter::switcher::{filter_latin_english, CodeSwitchArbiter};
 use crate::asr::types::{EngineHypothesis, Lang, LidScores, MergedSegment, WordStamp};
 use crate::config::AppConfig;
+use crossbeam_channel::{bounded, Receiver, Sender};
 use std::fs;
+use std::sync::Arc;
 use std::thread;
 use tinyasr::lid::{Model as LidModel, Mode as LidMode};
 use tinyasr::{Event, Files, Models, Options, Session, Transcription, Word, DEFAULT_BEAM};
 
 pub struct DualAsrEngine {
-    pub ar_models: Models,
-    pub en_models: Models,
+    pub ar_models: Arc<Models>,
+    pub en_models: Arc<Models>,
     pub lid_model: Option<LidModel>,
     pub cfg: AppConfig,
 }
@@ -59,8 +61,8 @@ impl DualAsrEngine {
         };
 
         Ok(Self {
-            ar_models,
-            en_models,
+            ar_models: Arc::new(ar_models),
+            en_models: Arc::new(en_models),
             lid_model,
             cfg: cfg.clone(),
         })
@@ -195,28 +197,17 @@ impl DualAsrEngine {
     }
 
     pub fn new_live_session(&self) -> LiveDualSession<'_> {
-        let opt = Options {
-            beam: if self.cfg.arbiter.enable_second_pass {
-                DEFAULT_BEAM
-            } else {
-                1
-            },
-            ..Options::default()
+        let beam = if self.cfg.arbiter.enable_second_pass {
+            DEFAULT_BEAM
+        } else {
+            1
         };
-        let sess_ar = Session::new(&self.ar_models, &["ar"], opt);
-        let opt_en = Options {
-            beam: if self.cfg.arbiter.enable_second_pass {
-                DEFAULT_BEAM
-            } else {
-                1
-            },
-            ..Options::default()
-        };
-        let sess_en = Session::new(&self.en_models, &["en"], opt_en);
+        let ar_worker = spawn_session_worker(self.ar_models.clone(), "ar", beam);
+        let en_worker = spawn_session_worker(self.en_models.clone(), "en", beam);
         LiveDualSession {
             engine: self,
-            sess_ar,
-            sess_en,
+            ar_worker: Some(ar_worker),
+            en_worker: Some(en_worker),
             arbiter: CodeSwitchArbiter::new(self.cfg.arbiter.clone()),
             ar_committed: Vec::new(),
             en_committed: Vec::new(),
@@ -229,6 +220,47 @@ impl DualAsrEngine {
     }
 }
 
+enum WorkerCmd {
+    Push(Arc<Vec<f32>>),
+    Finish,
+}
+
+struct SessionWorker {
+    tx: Sender<WorkerCmd>,
+    rx: Receiver<Vec<Event>>,
+    handle: thread::JoinHandle<()>,
+}
+
+fn spawn_session_worker(models: Arc<Models>, lang: &'static str, beam: usize) -> SessionWorker {
+    let (cmd_tx, cmd_rx) = bounded::<WorkerCmd>(8);
+    let (ev_tx, ev_rx) = bounded::<Vec<Event>>(8);
+    let handle = thread::spawn(move || {
+        let opt = Options {
+            beam,
+            ..Options::default()
+        };
+        let mut sess = Session::new(&models, &[lang], opt);
+        while let Ok(cmd) = cmd_rx.recv() {
+            match cmd {
+                WorkerCmd::Push(chunk) => {
+                    let events = sess.push(&chunk);
+                    let _ = ev_tx.send(events);
+                }
+                WorkerCmd::Finish => {
+                    let events = sess.finish();
+                    let _ = ev_tx.send(events);
+                    break;
+                }
+            }
+        }
+    });
+    SessionWorker {
+        tx: cmd_tx,
+        rx: ev_rx,
+        handle,
+    }
+}
+
 pub struct LiveDualUpdate {
     pub partial_text: String,
     pub partial_lang: Lang,
@@ -237,8 +269,8 @@ pub struct LiveDualUpdate {
 
 pub struct LiveDualSession<'m> {
     engine: &'m DualAsrEngine,
-    sess_ar: Session<'m>,
-    sess_en: Session<'m>,
+    ar_worker: Option<SessionWorker>,
+    en_worker: Option<SessionWorker>,
     arbiter: CodeSwitchArbiter,
     ar_committed: Vec<Word>,
     en_committed: Vec<Word>,
@@ -259,11 +291,24 @@ impl<'m> LiveDualSession<'m> {
         }
         self.samples_since_lid += pcm_16k.len();
 
-        let (ev_ar, ev_en) = thread::scope(|s| {
-            let ar = s.spawn(|| self.sess_ar.push(pcm_16k));
-            let en = s.spawn(|| self.sess_en.push(pcm_16k));
-            (ar.join().unwrap_or_default(), en.join().unwrap_or_default())
-        });
+        let shared = Arc::new(pcm_16k.to_vec());
+        if let Some(ref w) = self.ar_worker {
+            let _ = w.tx.send(WorkerCmd::Push(shared.clone()));
+        }
+        if let Some(ref w) = self.en_worker {
+            let _ = w.tx.send(WorkerCmd::Push(shared));
+        }
+
+        let ev_ar = self
+            .ar_worker
+            .as_ref()
+            .and_then(|w| w.rx.recv().ok())
+            .unwrap_or_default();
+        let ev_en = self
+            .en_worker
+            .as_ref()
+            .and_then(|w| w.rx.recv().ok())
+            .unwrap_or_default();
 
         let mut turn_ended = false;
         self.apply_events(ev_ar, true, &mut turn_ended);
@@ -299,11 +344,23 @@ impl<'m> LiveDualSession<'m> {
     }
 
     pub fn finish(&mut self) -> Option<MergedSegment> {
-        let (ev_ar, ev_en) = thread::scope(|s| {
-            let ar = s.spawn(|| self.sess_ar.finish());
-            let en = s.spawn(|| self.sess_en.finish());
-            (ar.join().unwrap_or_default(), en.join().unwrap_or_default())
-        });
+        let mut ev_ar = Vec::new();
+        let mut ev_en = Vec::new();
+        if let Some(ref w) = self.ar_worker {
+            let _ = w.tx.send(WorkerCmd::Finish);
+        }
+        if let Some(ref w) = self.en_worker {
+            let _ = w.tx.send(WorkerCmd::Finish);
+        }
+        if let Some(w) = self.ar_worker.take() {
+            ev_ar = w.rx.recv().unwrap_or_default();
+            let _ = w.handle.join();
+        }
+        if let Some(w) = self.en_worker.take() {
+            ev_en = w.rx.recv().unwrap_or_default();
+            let _ = w.handle.join();
+        }
+
         let mut ended = false;
         self.apply_events(ev_ar, true, &mut ended);
         self.apply_events(ev_en, false, &mut ended);

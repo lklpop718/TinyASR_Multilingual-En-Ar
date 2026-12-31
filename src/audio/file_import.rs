@@ -71,12 +71,12 @@ pub fn decode_audio_file(path: &Path, target_rate: u32) -> anyhow::Result<(Vec<f
             Err(e) => return Err(e.into()),
         };
 
+        let ch = decoded.spec().channels.count().max(channels);
         let buf = sample_buf.get_or_insert_with(|| {
             SampleBuffer::<f32>::new(decoded.capacity() as u64, *decoded.spec())
         });
         buf.copy_interleaved_ref(decoded);
         let samples = buf.samples();
-        let ch = buf.spec().channels.count().max(channels);
 
         for frame in samples.chunks_exact(ch) {
             let sum: f32 = frame.iter().copied().sum();
