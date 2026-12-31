@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TinyASR En·Ar — محلي بالكامل</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --bg-elev: #161b22;
+      --bg-panel: #1c222d;
+      --bg-hover: #252d3b;
+      --border: #2c3545;
+      --text: #eef2f7;
+      --muted: #93a1b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.16);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --font: "Segoe UI", "Tahoma", system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      overflow: hidden;
+    }
+
+    .app {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--bg-elev);
+      border-inline-end: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .brand {
+      padding: 18px 16px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    .brand-dot.recording {
+      background: var(--red);
+      box-shadow: 0 0 12px var(--red);
+      animation: pulse 1.2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.3); opacity: 0.6; }
+    }
+
+    .privacy-badge {
+      font-size: 11px;
+      color: var(--green);
+      background: var(--green-soft);
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(34, 197, 94, 0.25);
+    }
+
+    .sidebar-actions {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      color: var(--text);
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: background 0.15s, border-color 0.15s, transform 0.08s;
+      font-family: inherit;
+    }
+
+    .btn:hover { background: var(--bg-hover); border-color: #3f4b61; }
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #bae6fd;
+    }
+    .btn-primary:hover { background: rgba(56, 189, 248, 0.22); }
+
+    .btn-rec {
+      background: var(--red-soft);
+      border-color: rgba(239, 68, 68, 0.55);
+      color: #fecaca;
+    }
+    .btn-rec.active {
+      background: var(--red);
+      color: #fff;
+      border-color: var(--red);
+    }
+
+    .btn-toggle.on {
+      background: var(--green-soft);
+      border-color: rgba(34, 197, 94, 0.5);
+      color: #bbf7d0;
+    }
+
+    .search-input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 13px;
+      outline: none;
+      font-family: inherit;
+    }
+    .search-input:focus { border-color: var(--accent); }
+
+    .session-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .session-item {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .session-item:hover { background: var(--bg-panel); }
+    .session-item.active {
+      background: var(--bg-panel);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+
+    .session-title {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .session-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .sidebar-footer {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+    }
+    .sidebar-footer .btn { flex: 1; font-size: 12px; padding: 7px; }
+
+    /* Main Panel */
+    .main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .topbar {
+      padding: 12px 18px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .session-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .session-header-input {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 8px;
+      min-width: 180px;
+      max-width: 340px;
+      font-family: inherit;
+    }
+    .session-header-input:hover, .session-header-input:focus {
+      background: var(--bg);
+      border-color: var(--border);
+      outline: none;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .toggles-bar {
+      padding: 8px 18px;
+      background: #131820;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .chip-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+    .chip {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      user-select: none;
+    }
+    .chip.on {
+      border-color: rgba(34, 197, 94, 0.5);
+      background: var(--green-soft);
+      color: #bbf7d0;
+    }
+    .chip.warn {
+      border-color: rgba(245, 158, 11, 0.5);
+      background: var(--amber-soft);
+      color: #fde68a;
+    }
+
+    /* Messages Stream */
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .empty-state {
+      margin: auto;
+      text-align: center;
+      max-width: 460px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+    .empty-state h2 { color: var(--text); margin-bottom: 6px; font-size: 20px; }
+
+    .msg-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 920px;
+      width: 100%;
+    }
+    .msg-card.partial {
+      border-style: dashed;
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.05);
+    }
+
+    .msg-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 11px;
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      color: var(--text);
+    }
+    .badge.ar { background: rgba(34, 197, 94, 0.14); border-color: rgba(34, 197, 94, 0.4); color: #bbf7d0; }
+    .badge.en { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
+    .badge.mix { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fde68a; }
+
+    .msg-text {
+      font-size: 15.5px;
+      line-height: 1.85;
+      white-space: pre-wrap;
+      unicode-bidi: plaintext;
+    }
+
+    .msg-audio {
+      width: 100%;
+      height: 34px;
+      filter: invert(0.88) hue-rotate(180deg);
+      opacity: 0.9;
+    }
+
+    .msg-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .msg-actions .btn { padding: 4px 10px; font-size: 11.5px; }
+
+    .words-drawer {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .word-tag {
+      background: var(--bg-panel);
+      border-radius: 6px;
+      padding: 2px 7px;
+      border: 1px solid var(--border);
+      direction: ltr;
+    }
+
+    .dropzone-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(13, 17, 23, 0.86);
+      border: 3px dashed var(--accent);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 700;
+      color: #bae6fd;
+    }
+    .dropzone-overlay.show { display: flex; }
+
+    /* Composer / Note bar */
+    .bottom-bar {
+      padding: 12px 18px;
+      background: var(--bg-elev);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .note-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+    .note-input:focus { outline: none; border-color: var(--accent); }
+
+    /* Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 40;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      max-width: 620px;
+      width: 100%;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 85vh;
+      overflow-y: auto;
+    }
+    .model-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 13px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--bg-panel);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+      z-index: 60;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+<div class="dropzone-overlay" id="dropOverlay">أفلت الملف الصوتي هنا لتفريغه محلياً (FLAC / WAV / MP3 / OGG)</div>
+
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-title">
+        <span class="brand-dot" id="statusDot"></span>
+        <span>TinyASR En·Ar</span>
+      </div>
+      <span class="privacy-badge">100% محلي</span>
+    </div>
+
+    <div class="sidebar-actions">
+      <button class="btn btn-primary" id="newChatBtn">＋ محادثة جديدة</button>
+      <input class="search-input" id="searchInput" placeholder="ابحث في سجل المحادثات..." />
+    </div>
+
+    <div class="session-list" id="sessionList"></div>
+
+    <div class="sidebar-footer">
+      <button class="btn" id="modelsBtn">النماذج (5)</button>
+      <button class="btn" id="exportBtn">تصدير .txt</button>
+      <button class="btn" id="exportJsonBtn">JSONL</button>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <header class="topbar">
+      <div class="session-header">
+        <input class="session-header-input" id="sessionTitle" value="محادثة جديدة" />
+      </div>
+      <div class="controls-row">
+        <button class="btn btn-rec" id="recBtn">● تسجيل مباشر</button>
+        <button class="btn" id="uploadBtn">↑ رفع ملف صوتي</button>
+        <input type="file" id="fileInput" accept=".flac,.wav,.mp3,.ogg,.m4a,.opus" hidden />
+        <button class="btn" id="deleteSessionBtn" title="حذف المحادثة">حذف</button>
+      </div>
+    </header>
+
+    <div class="toggles-bar">
+      <div class="chip-group">
+        <span class="chip" id="toggleDirectType">الكتابة المباشرة: <strong id="lblDirectType">متوقف</strong></span>
+        <span class="chip on" id="toggleDenoise">إلغاء الضوضاء (RNNoise): <strong id="lblDenoise">مفعل</strong></span>
+        <span class="chip" id="toggleAutostart">التشغيل التلقائي (Windows): <strong id="lblAutostart">متوقف</strong></span>
+      </div>
+      <div id="engineStatusText">الحفظ: <strong>FLAC</strong> محلي · الاختصار: <strong dir="ltr">Ctrl+Shift+Space</strong></div>
+    </div>
+
+    <section class="messages" id="messages">
+      <div class="empty-state" id="emptyState">
+        <h2>ابدأ التسجيل أو ارفع ملفاً صوتياً</h2>
+        <p>
+          يعمل محركا <strong>العربية والإنجليزية بالتزامن</strong> محلياً بالكامل بدون أي اتصال سحابي،
+          مع حفظ كل تسجيل بصيغة <strong>FLAC</strong> وإلغاء الضوضاء قبل المعالجة.
+          يمكنك المتابعة في نفس المحادثة لاحقاً أو فتح محادثة جديدة في أي وقت.
+        </p>
+      </div>
+    </section>
+
+    <footer class="bottom-bar">
+      <input class="note-input" id="noteInput" placeholder="أضف ملاحظة نصية للمتابعة داخل هذه المحادثة..." dir="auto" />
+      <button class="btn btn-primary" id="sendNoteBtn">إضافة</button>
+    </footer>
+  </main>
+</div>
+
+<!-- Models Modal -->
+<div class="modal-backdrop" id="modelsModal">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;">حالة النماذج المحلية (العربية + الإنجليزية فقط)</h3>
+      <button class="btn" id="closeModelsBtn">إغلاق</button>
+    </div>
+    <div id="modelsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    <div style="font-size:12px;color:var(--muted);line-height:1.6;">
+      يتم تنزيل هذه الملفات الخمسة فقط مرة واحدة ولا يتم رفع أي بيانات صوتية أو نصية خارج الجهاز.
+    </div>
+    <button class="btn btn-primary" id="downloadModelsBtn">فحص / تحميل النماذج الناقصة</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const state = {
+    sessions: [],
+    currentSessionId: null,
+    messages: [],
+    config: { direct_typing: false, denoise_enabled: true, autostart: false, format: "flac", hotkey: "Ctrl+Shift+Space" },
+    recording: false,
+    models: [],
+    partialText: "",
+    partialLang: "",
+    search: ""
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(showToast._tm);
+    showToast._tm = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, opts);
+    if (!res.ok) {
+      const txt = await res.text().catch(() => res.statusText);
+      throw new Error(txt || `HTTP ${res.status}`);
+    }
+    const ct = res.headers.get("content-type") || "";
+    return ct.includes("application/json") ? res.json() : res.text();
+  }
+
+  function renderToggles() {
+    $("toggleDirectType").classList.toggle("on", !!state.config.direct_typing);
+    $("lblDirectType").textContent = state.config.direct_typing ? "مفعل" : "متوقف";
+    $("toggleDenoise").classList.toggle("on", !!state.config.denoise_enabled);
+    $("lblDenoise").textContent = state.config.denoise_enabled ? "مفعل" : "متوقف";
+    $("toggleAutostart").classList.toggle("on", !!state.config.autostart);
+    $("lblAutostart").textContent = state.config.autostart ? "مفعل" : "متوقف";
+    $("recBtn").classList.toggle("active", state.recording);
+    $("recBtn").textContent = state.recording ? "■ إيقاف التسجيل" : "● تسجيل مباشر";
+    $("statusDot").classList.toggle("recording", state.recording);
+  }
+
+  function renderSessions() {
+    const list = $("sessionList");
+    const q = state.search.trim().toLowerCase();
+    const filtered = state.sessions.filter(s =>
+      !q || s.title.toLowerCase().includes(q) || (s.preview || "").toLowerCase().includes(q)
+    );
+    list.innerHTML = "";
+    if (!filtered.length) {
+      list.innerHTML = `<div style="padding:14px;font-size:12px;color:var(--muted);text-align:center;">لا توجد محادثات مطابقة</div>`;
+      return;
+    }
+    for (const s of filtered) {
+      const el = document.createElement("div");
+      el.className = "session-item" + (s.id === state.currentSessionId ? " active" : "");
+      el.innerHTML = `
+        <div class="session-title" dir="auto">${escapeHtml(s.title)}</div>
+        <div class="session-meta">
+          <span>${s.message_count || 0} رسالة</span>
+          <span>${formatTime(s.updated_at)}</span>
+        </div>
+      `;
+      el.onclick = () => openSession(s.id);
+      list.appendChild(el);
+    }
+  }
+
+  function renderMessages() {
+    const box = $("messages");
+    box.innerHTML = "";
+    if (!state.messages.length && !state.partialText) {
+      box.innerHTML = `
+        <div class="empty-state">
+          <h2>ابدأ التسجيل أو ارفع ملفاً صوتياً</h2>
+          <p>
+            يعمل محركا <strong>العربية والإنجليزية بالتزامن</strong> محلياً بالكامل بدون أي اتصال سحابي،
+            مع حفظ كل تسجيل بصيغة <strong>FLAC</strong> وإلغاء الضوضاء قبل المعالجة.
+          </p>
+        </div>`;
+      return;
+    }
+
+    for (const m of state.messages) {
+      const card = document.createElement("div");
+      card.className = "msg-card";
+      const langClass = m.lang === "ar" ? "ar" : (m.lang === "en" ? "en" : "mix");
+      const langLabel = m.lang === "ar" ? "AR" : (m.lang === "en" ? "EN" : (m.lang === "note" ? "ملاحظة" : "AR + EN"));
+      const srcLabel = m.source === "upload" ? "ملف مرفوع" : (m.source === "note" ? "كتابة يدوية" : "تسجيل مباشر");
+      const audioHtml = m.audio_path
+        ? `<audio class="msg-audio" controls preload="metadata" src="/api/audio?session=${encodeURIComponent(m.session_id)}&file=${encodeURIComponent(m.audio_path)}"></audio>`
+        : "";
+      const hasWords = Array.isArray(m.words) && m.words.length > 0;
+
+      card.innerHTML = `
+        <div class="msg-top">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span class="badge ${langClass}">${langLabel}</span>
+            <span class="badge">${srcLabel}</span>
+            ${m.duration_ms ? `<span>${(m.duration_ms / 1000).toFixed(1)} ثانية</span>` : ""}
+          </div>
+          <span>${formatTime(m.created_at)}</span>
+        </div>
+        <div class="msg-text" dir="auto">${escapeHtml(m.text)}</div>
+        ${audioHtml}
+        <div class="msg-actions">
+          <button class="btn copy-btn">نسخ النص</button>
+          ${hasWords ? `<button class="btn words-btn">التوقيت (${m.words.length} كلمة)</button>` : ""}
+        </div>
+        <div class="words-drawer" style="display:none;"></div>
+      `;
+
+      card.querySelector(".copy-btn").onclick = async () => {
+        await navigator.clipboard.writeText(m.text);
+        showToast("تم نسخ النص");
+      };
+      if (hasWords) {
+        const drawer = card.querySelector(".words-drawer");
+        card.querySelector(".words-btn").onclick = () => {
+          const open = drawer.style.display === "flex";
+          if (!open && !drawer.childElementCount) {
+            for (const w of m.words) {
+              const span = document.createElement("span");
+              span.className = "word-tag";
+              span.textContent = `${w.text} [${(w.start_ms/1000).toFixed(2)}s]`;
+              drawer.appendChild(span);
+            }
+          }
+          drawer.style.display = open ? "none" : "flex";
+        };
+      }
+      box.appendChild(card);
+    }
+
+    if (state.partialText) {
+      const p = document.createElement("div");
+      p.className = "msg-card partial";
+      p.innerHTML = `
+        <div class="msg-top">
+          <span class="badge mix">جاري الاستماع (${state.partialLang || "AR+EN"})...</span>
+        </div>
+        <div class="msg-text" dir="auto">${escapeHtml(state.partialText)}</div>`;
+      box.appendChild(p);
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderModels() {
+    const el = $("modelsList");
+    el.innerHTML = "";
+    for (const m of state.models) {
+      const row = document.createElement("div");
+      row.className = "model-row";
+      row.innerHTML = `
+        <div>
+          <strong dir="ltr">${escapeHtml(m.filename)}</strong>
+          <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(m.role)}</div>
+        </div>
+        <div style="text-align:end;">
+          <span class="badge ${m.present ? "ar" : "mix"}">${m.present ? "جاهز محلياً" : "غير منزّل"}</span>
+          <div style="font-size:11px;color:var(--muted);margin-top:3px;">${m.size_mb ? m.size_mb.toFixed(1) + " MB" : ""}</div>
+        </div>`;
+      el.appendChild(row);
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+  }
+  function formatTime(ts) {
+    if (!ts) return "";
+    try { return new Date(ts).toLocaleString("ar-SA", { month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" }); }
+    catch { return ts; }
+  }
+
+  async function refreshStatus() {
+    const st = await api("/api/status");
+    state.config = st.config;
+    state.recording = st.recording;
+    state.models = st.models || [];
+    state.partialText = st.partial_text || "";
+    state.partialLang = st.partial_lang || "";
+    renderToggles();
+    renderModels();
+  }
+
+  async function loadSessions() {
+    state.sessions = await api("/api/sessions");
+    if (!state.currentSessionId && state.sessions.length) {
+      state.currentSessionId = state.sessions[0].id;
+    }
+    renderSessions();
+    if (state.currentSessionId) {
+      await openSession(state.currentSessionId);
+    }
+  }
+
+  async function openSession(id) {
+    state.currentSessionId = id;
+    const data = await api(`/api/sessions/${encodeURIComponent(id)}`);
+    $("sessionTitle").value = data.session.title;
+    state.messages = data.messages || [];
+    renderSessions();
+    renderMessages();
+  }
+
+  async function createNewSession() {
+    const s = await api("/api/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "محادثة جديدة" })
+    });
+    state.sessions.unshift(s);
+    await openSession(s.id);
+    showToast("تم فتح محادثة جديدة");
+  }
+
+  async function updateConfig(patch) {
+    state.config = await api("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+    renderToggles();
+  }
+
+  async function uploadAudioFile(file) {
+    if (!file) return;
+    if (!state.currentSessionId) await createNewSession();
+    showToast("جاري تفريغ الملف محلياً...");
+    const buf = await file.arrayBuffer();
+    const res = await api(`/api/upload?session=${encodeURIComponent(state.currentSessionId)}&name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: buf
+    });
+    showToast(res.note || "تم التفريغ وحفظ الملف محلياً");
+    await loadSessions();
+    await openSession(state.currentSessionId);
+  }
+
+  // Events
+  $("newChatBtn").onclick = createNewSession;
+  $("searchInput").oninput = (e) => { state.search = e.target.value; renderSessions(); };
+  $("sessionTitle").onchange = async (e) => {
+    if (!state.currentSessionId) return;
+    await api(`/api/sessions/${encodeURIComponent(state.currentSessionId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: e.target.value })
+    });
+    await loadSessions();
+  };
+  $("deleteSessionBtn").onclick = async () => {
+    if (!state.currentSessionId) return;
+    if (!confirm("حذف هذه المحادثة وكل تسجيلاتها المحلية؟")) return;
+    await api(`/api/sessions/${encodeURIComponent(state.currentSessionId)}`, { method: "DELETE" });
+    state.currentSessionId = null;
+    state.messages = [];
+    await loadSessions();
+    renderMessages();
+  };
+  $("recBtn").onclick = async () => {
+    if (!state.currentSessionId) await createNewSession();
+    const next = !state.recording;
+    await api(next ? `/api/record/start?session=${encodeURIComponent(state.currentSessionId)}` : "/api/record/stop", { method: "POST" });
+    await refreshStatus();
+    if (!next) await openSession(state.currentSessionId);
+  };
+  $("uploadBtn").onclick = () => $("fileInput").click();
+  $("fileInput").onchange = (e) => uploadAudioFile(e.target.files[0]);
+
+  $("toggleDirectType").onclick = () => updateConfig({ direct_typing: !state.config.direct_typing });
+  $("toggleDenoise").onclick = () => updateConfig({ denoise_enabled: !state.config.denoise_enabled });
+  $("toggleAutostart").onclick = () => updateConfig({ autostart: !state.config.autostart });
+
+  $("sendNoteBtn").onclick = async () => {
+    const text = $("noteInput").value.trim();
+    if (!text) return;
+    if (!state.currentSessionId) await createNewSession();
+    await api(`/api/sessions/${encodeURIComponent(state.currentSessionId)}/notes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+    $("noteInput").value = "";
+    await openSession(state.currentSessionId);
+  };
+  $("noteInput").onkeydown = (e) => { if (e.key === "Enter") $("sendNoteBtn").click(); };
+
+  $("exportBtn").onclick = () => {
+    if (!state.currentSessionId) return;
+    window.open(`/api/export/${encodeURIComponent(state.currentSessionId)}?format=txt`, "_blank");
+  };
+  $("exportJsonBtn").onclick = () => {
+    if (!state.currentSessionId) return;
+    window.open(`/api/export/${encodeURIComponent(state.currentSessionId)}?format=jsonl`, "_blank");
+  };
+
+  $("modelsBtn").onclick = async () => { await refreshStatus(); $("modelsModal").classList.add("open"); };
+  $("closeModelsBtn").onclick = () => $("modelsModal").classList.remove("open");
+  $("downloadModelsBtn").onclick = async () => {
+    showToast("بدأ تحميل النماذج الخمسة محلياً...");
+    const r = await api("/api/models/download", { method: "POST" });
+    showToast(r.message || "تم التحقق من النماذج");
+    await refreshStatus();
+  };
+
+  // Drag & Drop
+  window.addEventListener("dragover", (e) => { e.preventDefault(); $("dropOverlay").classList.add("show"); });
+  window.addEventListener("dragleave", (e) => { if (e.target === $("dropOverlay")) $("dropOverlay").classList.remove("show"); });
+  window.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    $("dropOverlay").classList.remove("show");
+    if (e.dataTransfer.files.length) await uploadAudioFile(e.dataTransfer.files[0]);
+  });
+
+  // Boot + Poll
+  (async () => {
+    await refreshStatus();
+    await loadSessions();
+    setInterval(async () => {
+      try {
+        const prevRec = state.recording;
+        await refreshStatus();
+        if (state.recording || prevRec !== state.recording) {
+          if (state.currentSessionId) await openSession(state.currentSessionId);
+        }
+      } catch {}
+    }, 1500);
+  })();
+})();
+</script>
+</body>
+</html>

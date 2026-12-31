@@ -1,0 +1,17 @@
+/target/
+/models/
+/data/
+/vendor/
+*.flac
+*.wav
+*.tzf
+*.tzf.gz
+*.onnx
+*.onnx.gz
+*.bin
+*.bin.gz
+*.tpar
+*.tpar.gz
+*.db
+*.db-shm
+*.db-wal

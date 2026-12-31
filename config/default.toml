@@ -1,0 +1,48 @@
+# TinyASR Multilingual (Arabic + English) Configuration
+# 100% local & offline after initial model download.
+
+[models]
+dir = "models"
+ar_pack = "ar.tzf"
+en_pack = "en-es-it-pt.tzf"
+vad = "silero_vad.onnx"
+lid = "tinylid.bin"
+tinypar = "tinypar.tpar"
+threads = 4
+
+[audio]
+# Default lossless compressed archive format
+format = "flac"
+capture_sample_rate = 48000
+asr_sample_rate = 16000
+denoise_enabled = true
+save_denoised = true
+vad_threshold = 0.5
+input_device = ""
+
+[arbiter]
+# Parallel AR + EN code-switching weights
+lid_weight = 0.45
+confidence_weight = 0.55
+switch_margin = 0.12
+hysteresis_ms = 450
+enable_second_pass = true
+enable_tinypar = true
+
+[typing]
+# Toggle direct typing into the active window (Word, Browser, Notepad, etc.)
+direct_typing = false
+typing_method = "clipboard_paste"
+append_trailing_space = true
+
+[daemon]
+autostart = false
+start_minimized = false
+hotkey = "Ctrl+Shift+Space"
+ui_host = "127.0.0.1"
+ui_port = 17845
+
+[storage]
+data_dir = "data"
+history_db = "data/history.db"
+sessions_dir = "data/sessions"
